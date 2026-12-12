@@ -11,6 +11,8 @@ The portal is a React application built from this directory and served by the we
 - Worker API: same-origin `/api/...` endpoints
 - Server database: Cloudflare D1 through the Worker `DB` binding
 
+The D1 binding is declared in the root [`wrangler.json`](../wrangler.json) as `DB`, pointing to `sphinx-ico-portal`. Its schema is managed by [`../migrations/0001_portal_auth.sql`](../migrations/0001_portal_auth.sql); do not create tables by hand or point production at a different database without reviewing the migration and binding first. Apply pending migrations with `npx wrangler d1 migrations apply sphinx-ico-portal --remote` after confirming the target environment.
+
 The Vite build writes the public application bundle to `../ico-portal-assets/`. The Worker serves that bundle at the SPX subdomain root and at `/ico-portal/`. The application keeps portal records in D1; it does not persist investor, payment, or admin records in browser storage.
 
 The Worker also serves the existing website's static files from the repository root. The root `.assetsignore` excludes Worker source, migrations, Wrangler configuration, and local credentials from the public asset upload.
@@ -29,7 +31,15 @@ The investor can open the invitation link directly, or visit `https://spx.sphinx
 
 An administrator-issued password-reset link follows the same one-time, 24-hour process. It is sent manually; there is no self-service email reset. Completing a reset revokes the user's existing sessions.
 
-Login creates an eight-hour server-side session. The browser receives an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, while D1 stores only a hash of its token. Logout deletes the session and clears the cookie. Investor API queries are scoped to that investor's D1 record; administrator endpoints reject investor sessions. Mutating requests also require same-origin validation and the portal CSRF header.
+### What login reads and writes in D1
+
+Login is handled by the Cloudflare Worker, not Firebase. The browser sends the email and password to `POST /api/auth/login` over the same origin. The Worker reads the matching active account from `users`, checks its PBKDF2-HMAC-SHA-256 password hash, and checks rate-limit records. On a failed attempt it updates `login_attempts` using hashed email/IP keys; it does not store the password. On success it clears that account's rate-limit keys, removes that user's previous sessions and expired session rows, creates a cryptographically random session token, and stores only the token's SHA-256 hash in `sessions` with the user ID and expiry.
+
+The raw session token is returned only as an eight-hour `HttpOnly`, `Secure`, `SameSite=Strict` cookie. On page load, the browser sends that cookie to `GET /api/auth/me`. The Worker hashes the presented token, joins `sessions` to `users`, and returns a minimal identity/role record only if the session has not expired and the account is active. It then loads `/api/portal`: administrators receive administrative portal data, while investors receive only their own investor record, investments, and notifications plus shared sale-stage and portal configuration data. The UI keeps that response in memory; investor and administrator records are not persisted in browser local storage.
+
+Logout sends `POST /api/auth/logout`. The Worker hashes the cookie token, deletes the matching `sessions` row from D1, and expires the browser cookie. The portal also clears its in-memory user and data state. Logout does not delete the user's account, investment ledger, audit history, or notifications. If a session cookie is missing, the Worker still returns success and clears the cookie; expired sessions are rejected and cleaned up on a later successful login.
+
+The D1 tables and their purposes are listed in [What is stored in D1](#what-is-stored-in-d1). Firebase is not used for this portal login; Firebase Authentication and Firestore are used separately for the public site's blog CMS.
 
 New investor records begin with **Pending KYC**. An administrator must complete the project's identity checks and change the account to **Verified** before the investor can submit a payment. An unverified account can sign in, but payment submission is rejected by the Worker.
 
