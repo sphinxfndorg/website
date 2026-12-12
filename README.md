@@ -32,6 +32,8 @@ npx wrangler deploy
 
 The build compiles `main/` to `dist/`, compiles the portal, and assembles the portal and subdomain assets into the same `dist/` directory. Wrangler serves that directory through the existing Worker in `worker/main.js`. The Worker continues to handle `/api/*`, D1-backed portal authentication and data, and host-based routing for `spx`, `blocks`, `foundation`, and `whitepaper` subdomains. Client-side website routes fall back to the primary site's `index.html`.
 
+In Cloudflare Workers Builds, set **Build command** to `npm run build:ci` and keep **Deploy command** as `npx wrangler deploy`. Workers Builds settings are stored in Cloudflare, not in `wrangler.json`; without a build command, deployment runs before `dist/` exists. The CI build installs both app dependencies from their Bun lockfiles before compiling and assembling the site.
+
 Configure the Cloudflare D1 binding and Worker credentials in the Cloudflare dashboard or Wrangler secrets. `ADMIN_BOOTSTRAP_TOKEN` must be set as a secret, never as a checked-in Wrangler variable. The one-time bootstrap also requires `BOOTSTRAP_ADMIN_EMAIL`.
 
 The public site's editorial content and administrator authentication use Firebase. `main/firebase-applet-config.json` contains browser app identifiers; it is not an Admin SDK credential. Firestore access is enforced by `main/firestore.rules`, and [`firebase.json`](firebase.json) maps those rules to the named database used by the app. Deploy rules with:
