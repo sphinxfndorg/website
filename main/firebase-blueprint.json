@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Technical briefing, cryptography note, or foundation announcement authored and published by an authorized Sphinx administrator.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "URL-safe lowercase slug matching the Firestore document ID.",
+          "minLength": 3,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Article headline.",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "description": "Protocol blog taxonomy category.",
+          "enum": [
+            "Protocol Updates",
+            "Engineering",
+            "Research",
+            "Cryptography",
+            "Ecosystem",
+            "Foundation Announcements"
+          ]
+        },
+        "publishedLabel": {
+          "type": "string",
+          "description": "Editorial classification label displayed beside the category.",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "readingTime": {
+          "type": "string",
+          "description": "Estimated reading duration string (e.g. '5 min read').",
+          "minLength": 3,
+          "maxLength": 24
+        },
+        "author": {
+          "type": "string",
+          "description": "Public editorial attribution name (no personal email PII).",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Immutable Firebase Auth UID of the administrator who created the post.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "summary": {
+          "type": "string",
+          "description": "Concise article abstract shown on blog index cards and meta descriptions.",
+          "minLength": 10,
+          "maxLength": 500
+        },
+        "content": {
+          "type": "string",
+          "description": "Structured Markdown article body supporting ## headings, paragraphs, and fenced code blocks.",
+          "minLength": 20,
+          "maxLength": 40000
+        },
+        "status": {
+          "type": "string",
+          "description": "Publication state controlling public visibility.",
+          "enum": ["draft", "published"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp (immutable after creation)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last modification timestamp."
+        }
+      },
+      "required": [
+        "slug",
+        "title",
+        "category",
+        "publishedLabel",
+        "readingTime",
+        "author",
+        "authorUid",
+        "summary",
+        "content",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Sphinx Foundation blog administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "description": "Administrator display label.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email (PII-restricted to owner and bootstrapped super-admin).",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "addedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the super-admin who granted access.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned grant timestamp."
+        }
+      },
+      "required": ["uid", "label", "email", "addedByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Publicly readable published articles; drafts and all write operations strictly restricted to verified Sphinx administrators."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Delegated administrator registry; readable only by the bootstrapped super-admin or the matching UID owner, writable only by the bootstrapped super-admin."
+    }
+  }
+}

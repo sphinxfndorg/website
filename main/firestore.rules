@@ -1,0 +1,195 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Primitives & Identity Helpers
+    // ---------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string
+        && slug.size() >= 3
+        && slug.size() <= 100
+        && slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'foundersphinx@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Create + Update)
+    // ---------------------------------------------------------
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+        'slug',
+        'title',
+        'category',
+        'publishedLabel',
+        'readingTime',
+        'author',
+        'authorUid',
+        'summary',
+        'content',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'slug',
+        'title',
+        'category',
+        'publishedLabel',
+        'readingTime',
+        'author',
+        'authorUid',
+        'summary',
+        'content',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidSlug(data.slug)
+      && data.title is string && data.title.size() >= 4 && data.title.size() <= 160
+      && data.category in [
+        'Protocol Updates',
+        'Engineering',
+        'Research',
+        'Cryptography',
+        'Ecosystem',
+        'Foundation Announcements'
+      ]
+      && data.publishedLabel is string && data.publishedLabel.size() >= 2 && data.publishedLabel.size() <= 48
+      && data.readingTime is string && data.readingTime.size() >= 3 && data.readingTime.size() <= 24
+      && data.author is string && data.author.size() >= 2 && data.author.size() <= 80
+      && isValidId(data.authorUid)
+      && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 500
+      && data.content is string && data.content.size() >= 20 && data.content.size() <= 40000
+      && data.status in ['draft', 'published']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll([
+        'uid',
+        'label',
+        'email',
+        'addedByUid',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'label',
+        'email',
+        'addedByUid',
+        'createdAt'
+      ])
+      && isValidId(data.uid)
+      && data.label is string && data.label.size() >= 2 && data.label.size() <= 80
+      && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+      && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+      && isValidId(data.addedByUid)
+      && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+    match /posts/{postId} {
+      allow get: if isValidSlug(postId) && (
+        existing().status == 'published' || isAdmin()
+      );
+      allow list: if existing().status == 'published' || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidSlug(postId)
+        && isValidBlogPost(incoming())
+        && incoming().slug == postId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidSlug(postId)
+        && isValidBlogPost(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'category',
+          'publishedLabel',
+          'readingTime',
+          'author',
+          'summary',
+          'content',
+          'status',
+          'updatedAt'
+        ])
+        && incoming().slug == existing().slug
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidSlug(postId);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (
+        isBootstrappedAdmin() || (isVerifiedUser() && request.auth.uid == adminUid)
+      );
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isBootstrappedAdmin()
+        && isValidId(adminUid)
+        && isValidAdminUser(incoming())
+        && incoming().uid == adminUid
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isBootstrappedAdmin()
+        && isValidId(adminUid)
+        && isValidAdminUser(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'email'])
+        && incoming().uid == existing().uid
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+    }
+  }
+}

@@ -1,386 +1,49 @@
-# Sphinx Protocol Website
+# Sphinx Foundation website
 
-> Official website for Sphinx FND.
+The public site at `https://sphinxfnd.org` is built from [`main/`](main/), a React, TypeScript, and Vite application. The repository also contains the ICO portal, Cloudflare Worker API, and the foundation, explorer, and whitepaper subdomain sites.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Cloudflare Pages](https://img.shields.io/badge/Deployed%20on-Cloudflare_Pages-F38020?logo=cloudflare)](https://pages.cloudflare.com/)
+## Project layout
 
----
+- `main/` — primary website source, page routes, Firebase blog administration, SEO files, and Firestore rules.
+- `ico-portal/` — investor and administrator portal source.
+- `worker/` — Cloudflare Worker routes for portal APIs and subdomain sites.
+- `migrations/` — Cloudflare D1 schema migrations for the portal.
+- `blocks/`, `fnd/`, `wp/` — explorer, foundation, and whitepaper site sources.
+- `dist/` — assembled Cloudflare Pages assets generated during build; do not edit by hand.
 
-## Live Website
+## Local development
 
-https://sphinxfnd.org
+Install each app's dependencies once, then start the main site:
 
----
-
-## Overview
-
-Single-page website for the Sphinx Protocol — a post-quantum blockchain infrastructure for Universal Sovereign Identity (USI).
-
-Built entirely with:
-
-```txt
-Pure HTML
-Pure CSS
-Vanilla JavaScript
-No frameworks
-No build tools
-No dependencies
+```sh
+npm --prefix main install
+npm --prefix ico-portal install
+npm run dev
 ```
 
----
+The primary site runs at `http://localhost:3000`. Start the investor portal separately with `npm run dev:portal`.
 
-## Website Sections
+## Production build and deployment
 
-- Hero section with live SPIF encoding animation
-- Vision & protocol pillars
-- Technology stack
-- SPIF address anatomy
-- Live address ticker
-- Feature tabs
-- Roadmap timeline
-- SPX coin overview
-- Foundation & team
-
----
-
-## Tech Stack
-
-```txt
-HTML5
-CSS3
-Vanilla JavaScript (ES6+)
-Google Fonts
-Intersection Observer API
-Canvas API
-Web Animations API
-Cloudflare Pages
+```sh
+npm run build
+npx wrangler deploy
 ```
 
----
+The build compiles `main/` to `dist/`, compiles the portal, and assembles the portal and subdomain assets into the same `dist/` directory. Wrangler serves that directory through the existing Worker in `worker/main.js`. The Worker continues to handle `/api/*`, D1-backed portal authentication and data, and host-based routing for `spx`, `blocks`, `foundation`, and `whitepaper` subdomains. Client-side website routes fall back to the primary site's `index.html`.
 
-## Project Structure
+Configure the Cloudflare D1 binding and Worker credentials in the Cloudflare dashboard or Wrangler secrets. `ADMIN_BOOTSTRAP_TOKEN` must be set as a secret, never as a checked-in Wrangler variable. The one-time bootstrap also requires `BOOTSTRAP_ADMIN_EMAIL`.
 
-```txt
-web/
-├── index.html
-├── css/
-│   └── styles.css
-├── js/
-│   └── main.js
-├── assets/
-│   └── favicon.png
-├── robots.txt
-├── sitemap.xml
-├── site.webmanifest
-└── llms.txt
+The public site's editorial content and administrator authentication use Firebase. `main/firebase-applet-config.json` contains browser app identifiers; it is not an Admin SDK credential. Firestore access is enforced by `main/firestore.rules`, and [`firebase.json`](firebase.json) maps those rules to the named database used by the app. Deploy rules with:
+
+```sh
+npx firebase-tools deploy --only firestore:rules
 ```
 
----
+The Firebase CLI must be authenticated to the project in `.firebaserc`. The primary blog administrator is selected by verified Google account email in the rules; secure that Google account with strong authentication and review delegated admins regularly.
 
-## Core Features
+## Main website routes
 
-### Quantum Canvas Background
+`/`, `/protocol`, `/technology`, `/spif`, `/ecosystem`, `/network`, `/explorer`, `/spx`, `/roadmap`, `/foundation`, `/resources`, `/blog`, `/developers`, `/security`, `/community`, `/legal/privacy`, `/legal/cookies`, and `/legal/terms`.
 
-Animated particle system rendered through:
-
-```html
-<canvas id="quantum-canvas">
-```
-
-Features:
-
-- Quantum-style particle movement
-- Dynamic connection lines
-- Opacity fading
-- Randomized positioning
-- Lightweight rendering optimizations
-
----
-
-### SPIF Encoding Animation
-
-Live public-key encoding sequence:
-
-```txt
-PUB KEY → ENCODING → SPIF ADDRESS
-```
-
-Driven by:
-
-```txt
-fpEncodeBlock
-```
-
-inside:
-
-```txt
-main.js
-```
-
----
-
-### Live SPIF Ticker
-
-Fixed footer ticker streams randomized SPIF addresses with live statuses:
-
-```txt
-VERIFIED
-ACTIVE
-PENDING
-```
-
-Uses infinite CSS marquee animation.
-
----
-
-### SPIF Anatomy Block
-
-Interactive breakdown of SPIF address structure with:
-
-- Prefix segments
-- Byte grouping visualization
-- Animated labels
-- Rolling address stream
-
----
-
-### Feature Tabs
-
-Dynamic audience filtering:
-
-```txt
-Individual
-Business
-Developer
-```
-
-Cards are filtered using:
-
-```txt
-data-categories
-```
-
-attributes.
-
----
-
-### Roadmap Dropdowns
-
-Expandable roadmap panels:
-
-```txt
-Angel Round
-Private Sale
-Public ICO
-Genesis Supply
-Distribution
-```
-
-Includes modal popup for terms/disclaimers.
-
----
-
-### Dark / Light Theme
-
-Theme preference stored via:
-
-```javascript
-localStorage
-```
-
-CSS variable switching controlled through:
-
-```txt
-[data-theme]
-```
-
----
-
-## Local Development
-
-```bash
-# Clone repository
-git clone https://github.com/sphinxfndorg/website.git
-
-# Enter project
-cd website
-
-# Start local server
-python3 -m http.server 8000
-
-# Alternative
-npx serve
-
-# Open browser
-http://localhost:8000
-```
-
-No build step required.
-
----
-
-## Deployment
-
-### Cloudflare Pages
-
-```bash
-git add .
-git commit -m "update"
-git push origin main
-```
-
-Automatic deployment connected to:
-
-```txt
-main branch
-```
-
----
-
-### Netlify
-
-```bash
-npm install -g netlify-cli
-netlify deploy --prod
-```
-
----
-
-### Vercel
-
-```bash
-npm install -g vercel
-vercel --prod
-```
-
----
-
-## Performance Optimizations
-
-- Async stylesheet preloading
-- Deferred JavaScript loading
-- Reduced particle count on low-end devices
-- Lazy scroll reveal animations
-- DNS prefetch optimization
-- Lightweight font stack
-- Zero external JS dependencies
-
----
-
-## Theme Configuration
-
-Stored using:
-
-```javascript
-localStorage.setItem('theme', 'dark')
-localStorage.setItem('theme', 'light')
-```
-
-CSS variables:
-
-```css
-:root {
-  --bg:      #0a0a0f;
-  --bg2:     #0e0e16;
-  --surface: #181824;
-  --accent:  #4fc3f7;
-  --accent2: #00e5ff;
-  --accent3: #7c4dff;
-  --gold:    #ffd54f;
-  --text:    #e8e8f0;
-  --text2:   #9898b0;
-  --text3:   #5a5a72;
-}
-
-[data-theme="light"] {
-  --bg:      #f4f4f8;
-  --accent:  #0277bd;
-  --gold:    #f57f17;
-}
-```
-
----
-
-## SEO Configuration
-
-Update inside:
-
-```txt
-index.html
-```
-
-Replace:
-
-```txt
-YOUR_DOMAIN
-YOUR_IMAGE_URL
-YOUR_HANDLE
-YOUR_CODE
-```
-
-Structured data already included:
-
-```txt
-Organization
-WebSite
-TechArticle
-```
-
----
-
-## JavaScript Systems
-
-| System | Purpose |
-|---|---|
-| Quantum canvas | Particle background |
-| SPIF animation | Public key encoding loop |
-| Anatomy ticker | Rolling SPIF stream |
-| Footer ticker | Infinite address marquee |
-| Scroll reveal | Lazy animation system |
-| Theme toggle | Dark/light switching |
-| Hamburger menu | Mobile navigation |
-| Feature tabs | Audience filtering |
-| Dropdown panels | Funding round expansion |
-| Terms modal | SPX disclaimer popup |
-
----
-
-## License
-
-MIT License
-
----
-
-## Contributing
-
-```bash
-# Fork repository
-
-# Create branch
-git checkout -b feature/your-feature
-
-# Commit changes
-git commit -m "Add your feature"
-
-# Push branch
-git push origin feature/your-feature
-```
-
-Open a Pull Request after pushing.
-
----
-
-## Disclaimer
-
-This project is provided for informational and research purposes only.
-
-Cryptocurrency, cryptography, and blockchain systems involve technical and financial risks.
-
-SPX coins do not grant ownership, voting rights, or governance authority over the Sphinx Protocol platform.
-
-Always perform independent research before interacting with decentralized systems.
-
----
-
-Built by the Sphinx FND
+The legacy static homepage is retired. Shared CSS and JavaScript remain in the output because the standalone foundation subdomain still uses them.

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://sphinxfnd.org/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://sphinxfnd.org/protocol</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://sphinxfnd.org/technology</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://sphinxfnd.org/spif</loc><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://sphinxfnd.org/ecosystem</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/network</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/explorer</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/spx</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/roadmap</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/foundation</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/resources</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/blog</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/blog/post-quantum-signature-architecture-sphincs-and-spxhash</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/blog/spif-universal-sovereign-identity-address-specification</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/blog/pbft-finality-and-non-rsa-vdf-leader-randomness</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/blog/hybrid-kyber768-x25519-key-encapsulation-for-messaging</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/developers</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/security</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/community</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/legal/privacy</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
+  <url><loc>https://sphinxfnd.org/legal/cookies</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
+  <url><loc>https://sphinxfnd.org/legal/terms</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
+</urlset>

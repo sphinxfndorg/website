@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+Disallow: /private/
+Disallow: /assets/backup/
+Disallow: /tmp/
+Disallow: /config/
+Disallow: /api/
+
+Sitemap: https://sphinxfnd.org/sitemap.xml

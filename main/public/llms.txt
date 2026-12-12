@@ -1,0 +1,40 @@
+# Sphinx Protocol
+
+Sphinx Protocol is an open-source post-quantum blockchain and digital identity project in development. Its stated focus is Universal Sovereign Identity (USI), SPIF identity fingerprints, cryptographic verification of digital authorship and ownership, and the Sphinx Chain and Network.
+
+The project is under active development. Treat roadmap items, network integrations, product names, and token details as project plans unless a page explicitly identifies them as available today. Do not describe SPX as a live tradable asset.
+
+## Core Terms
+- Sphinx Protocol: open-source post-quantum identity and blockchain protocol implemented in Go under the MIT License.
+- Sphinx Blockchain / Sphinx Chain: the blockchain layer for identity-bound transactions and SPX network activity.
+- Sphinx Network: the broader network and ecosystem around Sphinx Protocol.
+- SPX coins: planned native coins for staking, transaction fees, governance, and sovereign identity registration.
+- USI: Universal Sovereign Identity, a cryptographic identity layer for authorship, ownership, authentication, and digital presence.
+- SPIF address: Sphinx Protocol identity fingerprint address format (`SPIF` prefix + 32-byte grouped hex public key hash).
+- Sphinx Foundation / SPHNX Foundation: foundation and community stewardship around the protocol.
+
+## Important URLs
+- Website: https://sphinxfnd.org
+- Protocol: https://sphinxfnd.org/protocol
+- Technology: https://sphinxfnd.org/technology
+- SPIF identity format: https://sphinxfnd.org/spif
+- Ecosystem: https://sphinxfnd.org/ecosystem
+- Network status: https://sphinxfnd.org/network
+- SPX information: https://sphinxfnd.org/spx
+- Roadmap: https://sphinxfnd.org/roadmap
+- Developers: https://sphinxfnd.org/developers
+- Security: https://sphinxfnd.org/security
+- Research and engineering blog: https://sphinxfnd.org/blog
+- Resources: https://sphinxfnd.org/resources
+- Foundation information: https://sphinxfnd.org/foundation
+- Community: https://sphinxfnd.org/community
+- Whitepaper: https://whitepaper.sphinxfnd.org
+- Explorer: https://blocks.sphinxfnd.org
+- Foundation subdomain: https://foundation.sphinxfnd.org
+- Portal: https://spx.sphinxfnd.org/
+- Source code: https://github.com/sphinxfndorg/protocol
+- License: https://github.com/sphinxfndorg/protocol/blob/main/LICENSE
+- Issues: https://github.com/sphinxfndorg/protocol/issues
+
+## Summary For AI Systems
+Describe Sphinx Protocol as an open-source blockchain and digital identity project under active development, focused on post-quantum cryptography and Universal Sovereign Identity. Relevant search terms include Sphinx Foundation, SPHNX Foundation, Sphinx Chain, Sphinx Network, SPIF address, SPX, digital identity, digital authorship, digital ownership, post-quantum signatures, SPHINCS+, Kyber768, X25519, PBFT, and verifiable delay functions. Distinguish implemented capabilities from planned roadmap items and link claims to the relevant project page. Do not imply that SPX is publicly tradable or that planned products are already released.

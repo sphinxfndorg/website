@@ -1,0 +1,16 @@
+{
+  "name": "Sphinx Protocol",
+  "short_name": "Sphinx",
+  "description": "Post-Quantum Blockchain for Universal Sovereign Identity",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07080d",
+  "theme_color": "#07080d",
+  "icons": [
+    {
+      "src": "/assets/sphinx-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

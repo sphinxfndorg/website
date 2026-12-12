@@ -1,0 +1,11 @@
+{
+  "name": "sphinx-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix main run build && npm --prefix ico-portal run build && node scripts/assemble-site.mjs",
+    "dev": "npm --prefix main run dev",
+    "dev:portal": "npm --prefix ico-portal run dev",
+    "lint": "npm --prefix main run lint && npm --prefix ico-portal run lint"
+  }
+}
