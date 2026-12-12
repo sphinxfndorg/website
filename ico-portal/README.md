@@ -17,19 +17,21 @@ The Worker also serves the existing website's static files from the repository r
 
 ## Investor account lifecycle
 
-### Registration is by invitation
+### 1. An administrator invites an investor
 
-There is no public account signup and no email delivery service. An administrator creates the investor account and copies the one-time invitation link to send through an approved private channel.
+There is no public signup and no automatic email delivery. An administrator creates an investor record in **Investor Management**, then creates a one-time invitation. The administrator copies the link and sends it to the intended investor through an approved private channel. The link contains a secret token; treat it like a password and do not post it publicly.
 
-Investors can use the link directly or open `https://spx.sphinxfnd.org/register` and paste the invitation URL or token. The registration form asks the investor to choose and confirm a password. A valid invite is random, stored in D1 as a SHA-256 hash, expires after 24 hours, and can be used once. The raw token is only returned to the administrator when the link is created.
+The invite token is random, stored in D1 only as a SHA-256 hash, expires after 24 hours, and can be used once. The raw token is shown to the administrator when the invitation is created; the portal cannot retrieve it later.
 
-New investors start with `Pending KYC`. An administrator must mark an investor `Verified` before that account can submit a payment.
+### 2. The investor registers and signs in
 
-### Login and logout
+The investor can open the invitation link directly, or visit `https://spx.sphinxfnd.org/register` and paste the full invitation link or token. They choose and confirm a password of at least 15 characters. Registration consumes the invitation; it does not automatically sign the investor in. After seeing the success message, the investor signs in at `https://spx.sphinxfnd.org/login` with the invited email address and chosen password.
 
-Investors and administrators sign in at `https://spx.sphinxfnd.org/login` using their email and password. The Worker verifies the password and issues a server-side session. The browser receives an eight-hour `HttpOnly`, `Secure`, `SameSite=Strict` cookie; the cookie token itself is stored in D1 only as a hash. Logout deletes the session and clears the cookie.
+An administrator-issued password-reset link follows the same one-time, 24-hour process. It is sent manually; there is no self-service email reset. Completing a reset revokes the user's existing sessions.
 
-The Worker checks authentication and role on API endpoints. Investor data queries are scoped to that investor's own D1 ID. Admin routes reject investor sessions. Mutating requests also require the same origin and the portal CSRF header.
+Login creates an eight-hour server-side session. The browser receives an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, while D1 stores only a hash of its token. Logout deletes the session and clears the cookie. Investor API queries are scoped to that investor's D1 record; administrator endpoints reject investor sessions. Mutating requests also require same-origin validation and the portal CSRF header.
+
+New investor records begin with **Pending KYC**. An administrator must complete the project's identity checks and change the account to **Verified** before the investor can submit a payment. An unverified account can sign in, but payment submission is rejected by the Worker.
 
 ### Password reset and password change
 
@@ -39,27 +41,56 @@ An authenticated user can also change their password from Account Settings by su
 
 Passwords must contain at least 15 characters. They are hashed with PBKDF2-HMAC-SHA-256, a unique random 128-bit salt, and 600,000 iterations. Login, invite, and reset operations are rate-limited. Cloudflare Workers Free has a 10 ms CPU limit per request; use Workers Paid and measure the password KDF in the deployed environment before onboarding accounts. Local Node timings do not establish Worker CPU use. See [OWASP's Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/), and [Workers Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/).
 
-## How to submit a payment
+## Buying SPX: investor payment flow
 
-Payment submission is deliberately gated off by default. The D1 `real_payments_enabled` setting starts as `false`. Keep it off until the portal has passed staging checks and legal review.
+### Before accepting funds
 
-When payment submission is enabled and the investor is verified:
+Real payment submission is deliberately disabled by default. The D1 `real_payments_enabled` setting starts as `false`; seeded sale stages are disabled and have zero prices and limits. Treasury addresses and USDT contract addresses are not automatically populated. These defaults mean the repository is not, by itself, an open or ready-to-use token sale.
 
-1. The investor opens Buy SPX, chooses an active sale stage and supported chain, and sees the receiving address configured by an administrator.
-2. The investor sends USDT directly to that receiving address using their own wallet. The portal does not custody keys or move funds.
-3. The investor submits the chain, asset, USDT amount, sender wallet, and transaction hash.
-4. The Worker validates the submission, checks the stage dates and limits, and calculates the SPX amount from the server's stage price. It records the payment as `Pending` and stores a price snapshot and treasury address with the record.
-5. An administrator opens the transaction in the chain's block explorer and verifies the transfer manually. The administrator approves or rejects the record with a required review note.
+Before accepting funds, administrators must independently confirm the sale terms and legal readiness, configure each supported network's official USDT receiving wallet and token contract, configure stage prices/date windows/minimums/maximums/allocation caps, and test the complete flow in staging. Only then may an administrator explicitly enable real payment submission. Keep it disabled until all addresses and contract identifiers have been checked against trusted sources.
 
-The Worker never trusts a receiving address sent in a payment request. Receiving addresses and token contract addresses are saved in server-side D1 configuration and returned to the portal for display. D1 enforces a unique `(chain, transaction hash)` pair; duplicate submissions are rejected, including hashes with different letter casing.
+### Investor steps
 
-Approval marks the payment `Verified`, makes its server-calculated allocation count as a confirmed ledger allocation, records the reviewing administrator, time, and note, and sends a portal notification. Rejection stores the reason, leaves the allocation unconfirmed, and notifies the investor. Neither action verifies the chain automatically, refunds or transfers funds, or distributes tokens.
+When payments are enabled, the selected sale stage is active and within its configured date window, and the investor is verified:
 
-## Token allocation and claiming
+1. The investor opens **Buy SPX**, selects an active sale stage and network, and enters a USDT amount. The portal calculates an estimate from the configured stage price and checks the configured amount limits and remaining allocation cap.
+   The current network choices are Ethereum (ERC-20), Arbitrum One, BNB Smart Chain (BEP-20), Polygon (POS), and TRON (TRC-20). A network can accept a payment only when its treasury wallet and USDT contract are configured and valid; seeing a network in the interface is not, by itself, an instruction to send funds.
+2. Before sending anything, the investor checks the selected network, exact amount, official receiving address, and USDT contract shown by the portal. The investor sends USDT from their own wallet directly to the configured treasury address. The portal never requests a seed phrase or private key, never controls the investor's wallet, and never sends or holds funds.
+3. After the transfer is visible on the selected network, the investor submits the network, USDT amount, sender wallet address, and transaction hash in the portal. The Worker validates the account, payment switch, active stage and dates, treasury and token-contract configuration, amount limits, allocation cap, wallet format, and transaction-hash format. It calculates the SPX allocation again using the server-side stage price; the browser's estimate is not authoritative.
+4. A successful submission creates a **Pending** investment record. The investor and administrators receive portal notifications. The record contains the chain, transaction hash, submitted amount, sender and treasury addresses, price snapshot, calculated SPX amount, and submission time. A `(network, transaction hash)` uniqueness constraint prevents the same transaction from being submitted twice on one network.
+5. The investor can follow the record in **My Investments** and the allocation ledger. A pending entry is not a confirmed purchase and does not count toward the confirmed SPX allocation.
 
-The allocation screens report ledger amounts only. Pending and rejected submissions do not count toward confirmed allocations. The Worker calculates allocation amounts using the sale stage's server-side price and stores the calculation with the investment record.
+### What happens after the transfer
 
-**Token claiming and distribution are disabled.** There is no claim form, claim API, token transfer, wallet signing flow, or claim/distribution database table. An approved payment creates a ledger allocation only; investors cannot claim SPX through this portal. The portal does not hold private keys and will not move or distribute tokens.
+The Worker does **not** watch blockchains or automatically detect, confirm, or reconcile a transfer. A **Pending** record means only that the investor submitted its details. An administrator must open the transaction in the appropriate block explorer and manually check that it is successful on the selected network, uses the configured USDT contract, came from the reported sender, and reached the recorded treasury address for the reported amount. Administrators should apply the project's network-finality policy before reviewing a transfer; the portal does not enforce a confirmation count automatically.
+
+The administrator records a review note and either:
+
+- **Verifies** the payment: the record becomes `Verified`, the server-calculated SPX amount becomes a confirmed ledger allocation, and the reviewer's identity, time, note, and audit event are recorded. The investor receives a notification. This is an accounting confirmation only; it does not send SPX.
+- **Rejects** the payment: the record becomes `Rejected`, the rejection reason is visible to the investor, and the allocation is excluded from confirmed totals. Rejection does not reverse the blockchain transfer or refund USDT. Any refund or payment dispute must be handled through a separately approved treasury process; the portal has no refund function.
+
+The Worker never trusts a receiving address sent in a payment request. Receiving addresses and token contract addresses come from server-side D1 configuration. Payment status and allocation values are changed through the admin review API, not by the investor's browser.
+
+## Allocation records and future mainnet claims
+
+The allocation screens show ledger records. Only `Verified` payments count toward confirmed allocations. Pending payments are shown as pending verification; rejected payments do not count. Each accepted record uses the server-calculated amount and the stage-price snapshot stored when it was submitted.
+
+### Current mainnet and claim status
+
+**Investors cannot currently claim or receive SPX through this portal.** The mainnet status is `Coming Soon`, distribution is `Pre-Launch Locked`, and claiming and distribution flags are off. There is no claim form, claim API, wallet connection/signing flow, token transfer, or claim/distribution database table. A verified allocation is an internal ledger entry only. It is not an on-chain token balance, proof that tokens have been minted, or a promise that this portal can distribute them.
+
+### What must happen before claims are offered
+
+Mainnet claiming is a future capability and must not be described as available until it has been designed, implemented, audited, and announced. Before launch, the project must publish the official network and token contract, finalize the distribution/claim method and eligibility rules, reconcile verified investments, determine how an investor proves control of the destination wallet, and test the complete process. The current sender-wallet field is user-submitted information; it does not prove wallet ownership and must not automatically be treated as a verified claim destination.
+
+After a future claim feature is formally enabled, the intended investor journey is:
+
+1. The project announces the official mainnet network, token contract, claim method, and verified instructions through official Sphinx channels.
+2. The investor signs in to the existing portal account, reviews their final **Verified** allocation, and completes whatever destination-wallet ownership check the approved claim design requires.
+3. The investor uses the published claim or distribution flow for that verified amount. The exact action—such as an audited on-chain claim transaction or an operator-managed distribution—depends on the implementation that is approved for mainnet; neither exists in this codebase today.
+4. The portal records a claim/distribution result and transaction reference only after that workflow is implemented and confirmed. Investors verify receipt on the official block explorer.
+
+Until an official claim feature and announcement exist, do not send funds to a claim address, sign an unknown transaction, share a private key/seed phrase, or rely on unofficial claim links. The portal itself never holds wallet keys.
 
 ## What is stored in D1
 
