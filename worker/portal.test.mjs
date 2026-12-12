@@ -105,12 +105,12 @@ test('wrong password is rejected and does not create a session', async () => {
 test('the SPX subdomain serves the portal app at root and deep links', async () => {
   const assetPaths = [];
   env.ASSETS = { fetch: async (request) => { assetPaths.push(new URL(request.url).pathname); return new Response('portal app'); } };
-  for (const path of ['/', '/login', '/register', '/invite/example-token', '/reset-password/example-token']) {
+  for (const path of ['/', '/login', '/register', '/invite/example-token', '/reset-password/example-token', '/ico-portal-assets/']) {
     const response = await worker.fetch(new Request(`https://spx.sphinxfnd.org${path}`), env, {});
     assert.equal(response.status, 200);
     assert.equal(await response.text(), 'portal app');
   }
-  assert.deepEqual(assetPaths, Array(5).fill('/ico-portal-assets/index.html'));
+  assert.deepEqual(assetPaths, Array(6).fill('/ico-portal-assets/'));
 });
 
 test('audit events are append-only', () => {
