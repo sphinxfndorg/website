@@ -4,7 +4,9 @@
 !.dev.vars.example
 .env*
 !.env.example
+!.env.production
 .DS_Store
+node_modules/
 .aistudio/
 .agents/
 .codex/
@@ -16,6 +18,7 @@ firebase-debug.*.log
 **/*credentials*.json
 *.pem
 *.key
+/tmp/firestore-blog-export.json
 ico-portal/node_modules/
 ico-portal/dist/
 ico-portal-assets/

@@ -1,0 +1,26 @@
+name: Site integrity
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  compare-live-site-to-approved-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build approved website
+        run: npm run build:ci
+      - name: Compare live pages and assets
+        run: npm run integrity:check

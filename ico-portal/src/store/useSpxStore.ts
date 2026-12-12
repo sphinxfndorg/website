@@ -33,6 +33,14 @@ export interface PortalSnapshot {
 }
 
 interface ApiResult { ok: boolean; error?: string; investmentId?: string; ticketId?: string; inviteUrl?: string; resetUrl?: string }
+interface SpifChallengeResult extends ApiResult {
+  challengeId?: string;
+  challenge?: string;
+  address?: string;
+  expiresAt?: string;
+  proofVerificationAvailable?: boolean;
+  status?: 'unverified' | 'verified';
+}
 
 export interface SpxState extends PortalSnapshot {
   session: AuthSession;
@@ -44,6 +52,8 @@ export interface SpxState extends PortalSnapshot {
   logout: () => void;
   submitInvestment: (input: SubmitInvestmentInput) => Promise<ApiResult>;
   updateInvestorProfile: (investorId: string, updates: Partial<Pick<Investor, 'name' | 'walletAddress' | 'preferredNetwork' | 'country'>> & { notifications?: NotificationPreferences }) => Promise<ApiResult>;
+  issueSpifChallenge: (address: string) => Promise<SpifChallengeResult>;
+  verifySpifAddress: (input: { challengeId: string; signature: string; publicKey: string }) => Promise<SpifChallengeResult>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   verifyPayment: (investmentId: string, note: string) => Promise<ApiResult>;
@@ -54,7 +64,6 @@ export interface SpxState extends PortalSnapshot {
   updateMainnetConfig: (updates: Partial<MainnetConfig>) => Promise<ApiResult>;
   updateTreasuryConfig: (updates: Partial<Pick<TreasuryConfig, 'supportEmail' | 'platformName'>>) => Promise<ApiResult>;
   updateNetworkWallet: (network: BlockchainNetwork, address: string, contractAddress: string) => Promise<ApiResult>;
-  updateRealPaymentsEnabled: (enabled: boolean) => Promise<ApiResult>;
   createInvestorInvite: (input: { name: string; email: string; country?: string; investorType?: Investor['investorType'] }) => Promise<{ ok: boolean; error?: string; inviteUrl?: string }>;
   issuePasswordReset: (investorId: string) => Promise<{ ok: boolean; error?: string; resetUrl?: string }>;
   submitSupportTicket: (input: { category: string; subject: string; message: string }) => Promise<ApiResult>;
@@ -133,6 +142,16 @@ export const useSpxStore = create<SpxState>()((set, get) => ({
     if (result.ok) await get().refreshPortal();
     return result;
   },
+  issueSpifChallenge: async (address) => {
+    const result = await apiAction<SpifChallengeResult>('/api/investor/spif/challenge', 'POST', { address });
+    if (result.ok) await get().refreshPortal();
+    return result;
+  },
+  verifySpifAddress: async (input) => {
+    const result = await apiAction<SpifChallengeResult>('/api/investor/spif/verify', 'POST', input);
+    if (result.ok) await get().refreshPortal();
+    return result;
+  },
   markNotificationRead: async (id) => {
     const result = await apiAction(`/api/notifications/${encodeURIComponent(id)}/read`, 'POST', {});
     if (result.ok) await get().refreshPortal();
@@ -170,18 +189,13 @@ export const useSpxStore = create<SpxState>()((set, get) => ({
   },
   updateMainnetConfig: async () => ({ ok: false, error: 'Mainnet setup, token claims, and token distribution are disabled.' }),
   updateTreasuryConfig: async (updates) => {
-    const result = await apiAction('/api/admin/config', 'PUT', { realPaymentsEnabled: get().realPaymentsEnabled, treasury: { ...get().treasuryConfig, ...updates } });
+    const result = await apiAction('/api/admin/config', 'PUT', { treasury: { ...get().treasuryConfig, ...updates } });
     if (result.ok) await get().refreshPortal();
     return result;
   },
   updateNetworkWallet: async (network, address, contractAddress) => {
     const networks = { ...get().treasuryConfig.networks, [network]: { ...get().treasuryConfig.networks[network], address, contractAddress } };
-    const result = await apiAction('/api/admin/config', 'PUT', { realPaymentsEnabled: get().realPaymentsEnabled, treasury: { ...get().treasuryConfig, networks } });
-    if (result.ok) await get().refreshPortal();
-    return result;
-  },
-  updateRealPaymentsEnabled: async (enabled) => {
-    const result = await apiAction('/api/admin/config', 'PUT', { realPaymentsEnabled: enabled });
+    const result = await apiAction('/api/admin/config', 'PUT', { treasury: { ...get().treasuryConfig, networks } });
     if (result.ok) await get().refreshPortal();
     return result;
   },

@@ -55,6 +55,8 @@ export interface Investor {
   name: string;
   email: string;
   walletAddress: string;
+  spifAddress: string;
+  spifStatus: 'unverified' | 'verified';
   preferredNetwork: BlockchainNetwork;
   registrationDate: string;
   accountStatus: InvestorAccountStatus;

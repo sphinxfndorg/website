@@ -1,3 +1,5 @@
+import { configuredSpifSiteDomain } from './environment.js';
+
 const NETWORKS = [
   'Ethereum (ERC-20)', 'Arbitrum One', 'BNB Smart Chain (BEP-20)', 'Polygon (POS)', 'TRON (TRC-20)',
 ];
@@ -14,10 +16,39 @@ const json = (value, status = 200, headers = {}) => new Response(JSON.stringify(
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
 });
 const fail = (message, status = 400) => json({ error: message }, status);
+const realPaymentsEnabled = (env) => env.PAYMENTS_ENABLED === 'true';
 const nowIso = () => new Date().toISOString();
 const newId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
-const readJson = async (request) => {
-  try { return await request.json(); } catch { return null; }
+const readJson = async (request, maximumBytes = 32_768) => {
+  const contentLength = request.headers.get('content-length');
+  if (contentLength !== null && (!/^\d+$/.test(contentLength) || Number(contentLength) > maximumBytes)) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximumBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
 };
 
 function safeJson(value, fallback) {
@@ -50,6 +81,24 @@ function isValidWallet(network, address) {
   return /^0x[a-f0-9]{40}$/i.test(address);
 }
 
+function normalizeSpifAddress(value) {
+  if (typeof value !== 'string') return null;
+  const compact = value.trim().toUpperCase().replace(/[\s-]/g, '');
+  if (!/^SPIF[0-9A-F]{64}$/.test(compact)) return null;
+  return `SPIF ${compact.slice(4).match(/.{4}/g).join(' ')}`;
+}
+
+function spifVerifierUrl(env) {
+  if (typeof env.SPIF_VERIFIER_URL !== 'string' || !env.SPIF_VERIFIER_URL.trim()) return null;
+  try {
+    const url = new URL(env.SPIF_VERIFIER_URL);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return null;
+  }
+}
+
 async function rateLimit(env, key, maximum, windowSeconds = 900) {
   const keyHash = await digestToken(key);
   const now = Math.floor(Date.now() / 1000);
@@ -66,6 +115,7 @@ async function rateLimit(env, key, maximum, windowSeconds = 900) {
 function rowToInvestor(row) {
   return {
     id: row.id, name: row.name, email: row.email, walletAddress: row.wallet_address,
+    spifAddress: row.spif_address || '', spifStatus: row.spif_status || 'unverified',
     preferredNetwork: row.preferred_network, registrationDate: row.registration_date,
     accountStatus: row.account_status, twoFactorEnabled: false,
     notifications: safeJson(row.notifications_json, DEFAULT_NOTIFICATIONS), country: row.country,
@@ -176,7 +226,7 @@ export async function handlePortalData(request, env, url, user) {
       })),
       mainnetConfig: { mainnetStatus: 'Coming Soon', distributionStatus: 'Pre-Launch Locked', claimAvailable: false, spxTokenContract: '', launchAnnouncement: 'Token claiming and distribution are disabled.', distributionStartDate: null },
       treasuryConfig: { ...config.treasury, networks: networkRows },
-      realPaymentsEnabled: Boolean(config.real_payments_enabled),
+      realPaymentsEnabled: realPaymentsEnabled(env),
       supportTickets: admin ? (await env.DB.prepare(`SELECT t.id,t.investor_id AS investorId,i.name AS investorName,i.email AS investorEmail,
         t.category,t.subject,t.message,t.status,t.created_at AS createdAt FROM support_tickets t
         JOIN investors i ON i.id=t.investor_id ORDER BY t.created_at DESC LIMIT 200`).all()).results : [],
@@ -188,10 +238,129 @@ export async function handlePortalData(request, env, url, user) {
   if (!user) return fail('Authentication required.', 401);
   if (url.pathname.startsWith('/api/admin/') && !admin) return fail('Administrator access required.', 403);
 
+  if (url.pathname === '/api/investor/spif/challenge' && request.method === 'POST') {
+    if (admin || !user.investorId) return fail('Investor access required.', 403);
+    if (!await rateLimit(env, `spif-challenge:${user.id}`, 5)) return fail('Too many SPIF link challenges. Try again later.', 429);
+    const body = await readJson(request);
+    const address = normalizeSpifAddress(body?.address);
+    if (!address) return fail('Enter a valid SPIF address copied from USI.');
+    const investor = await env.DB.prepare('SELECT id,spif_address,spif_status FROM investors WHERE id=? AND user_id=?')
+      .bind(user.investorId, user.id).first();
+    if (!investor) return fail('Investor account not found.', 404);
+    if (investor.spif_status === 'verified' && investor.spif_address?.toUpperCase() !== address.toUpperCase()) {
+      return fail('A verified SPIF address cannot be changed from this screen. Contact portal support.', 409);
+    }
+    if (investor.spif_status === 'verified') return fail('This SPIF address is already verified.', 409);
+    const claimed = await env.DB.prepare('SELECT id FROM investors WHERE spif_address=? COLLATE NOCASE AND id<>?')
+      .bind(address, investor.id).first();
+    if (claimed) return fail('That SPIF address is already linked to another investor.', 409);
+
+    const id = crypto.randomUUID();
+    const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const created = Math.floor(Date.now() / 1000);
+    const expires = created + 15 * 60;
+    const chainId = String(env.SPHINX_CHAIN_ID || '7331');
+    if (!/^\d{1,20}$/.test(chainId) || BigInt(chainId) === 0n) return fail('Sphinx chain ID is not configured correctly.', 503);
+    const siteDomain = configuredSpifSiteDomain(env);
+    if (!siteDomain) return fail('The SPIF site domain is not configured for this Worker environment.', 503);
+    const challenge = [
+      'SPHINX:SPIF-OWNERSHIP:V1',
+      `site=${siteDomain}`,
+      `chain_id=${chainId}`,
+      `investor_id=${investor.id}`,
+      `spif_address=${address}`,
+      `challenge_id=${id}`,
+      `nonce=${nonce}`,
+      `expires_at=${expires}`,
+    ].join('\n');
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE investors SET spif_address=?,spif_status='unverified' WHERE id=? AND user_id=?`)
+          .bind(address, investor.id, user.id),
+        env.DB.prepare(`UPDATE spif_link_challenges SET used_at=? WHERE investor_id=? AND used_at IS NULL`)
+          .bind(created, investor.id),
+        env.DB.prepare(`INSERT INTO spif_link_challenges (id,investor_id,address,challenge_text,created_at,expires_at)
+          VALUES (?,?,?,?,?,?)`).bind(id, investor.id, address, challenge, created, expires),
+        auditStatement(env, user, 'Issued SPIF Ownership Challenge', investor.id, 'Issued a 15-minute single-use SPIF address ownership challenge.'),
+      ]);
+    } catch (error) {
+      if (String(error?.message).includes('UNIQUE')) return fail('That SPIF address is already linked to another investor.', 409);
+      throw error;
+    }
+    return json({ ok: true, challengeId: id, address, challenge, expiresAt: new Date(expires * 1000).toISOString(),
+      proofVerificationAvailable: Boolean(spifVerifierUrl(env) && typeof env.SPIF_VERIFIER_TOKEN === 'string' && env.SPIF_VERIFIER_TOKEN.length >= 32) }, 201);
+  }
+
+  if (url.pathname === '/api/investor/spif/verify' && request.method === 'POST') {
+    if (admin || !user.investorId) return fail('Investor access required.', 403);
+    if (!await rateLimit(env, `spif-proof:${user.id}`, 10)) return fail('Too many SPIF proof attempts. Try again later.', 429);
+    const body = await readJson(request);
+    const challengeId = typeof body?.challengeId === 'string' && body.challengeId.length <= 64 ? body.challengeId : '';
+    const signature = typeof body?.signature === 'string' && body.signature.length <= 200_000 ? body.signature : '';
+    const publicKey = typeof body?.publicKey === 'string' && body.publicKey.length <= 20_000 ? body.publicKey : '';
+    if (!challengeId || !signature || !publicKey) return fail('Challenge ID, signature, and public key are required.');
+    const challenge = await env.DB.prepare(`SELECT id,investor_id,address,challenge_text,expires_at,used_at
+      FROM spif_link_challenges WHERE id=? AND investor_id=?`).bind(challengeId, user.investorId).first();
+    if (!challenge || challenge.used_at || challenge.expires_at <= Math.floor(Date.now() / 1000)) {
+      return fail('This SPIF challenge is invalid, expired, or already used.', 409);
+    }
+    const verifierUrl = spifVerifierUrl(env);
+    if (!verifierUrl || typeof env.SPIF_VERIFIER_TOKEN !== 'string' || env.SPIF_VERIFIER_TOKEN.length < 32) {
+      return fail('Authenticated SPIF proof verification is not configured. The address remains unverified.', 503);
+    }
+
+    let verdict;
+    try {
+      const result = await fetch(`${verifierUrl}/v1/verify-ownership`, {
+        method: 'POST', headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${env.SPIF_VERIFIER_TOKEN}`,
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ challenge: challenge.challenge_text, signature, publicKey, expectedAddress: challenge.address }),
+      });
+      if (!result.ok) return fail('SPIF verifier is unavailable. The address remains unverified.', 503);
+      verdict = await result.json();
+    } catch {
+      return fail('SPIF verifier is unavailable. The address remains unverified.', 503);
+    }
+    const usedAt = Math.floor(Date.now() / 1000);
+    const consumed = await env.DB.prepare(`UPDATE spif_link_challenges SET used_at=? WHERE id=? AND investor_id=? AND used_at IS NULL AND expires_at>?`)
+      .bind(usedAt, challengeId, user.investorId, usedAt).run();
+    if (!consumed.meta.changes) return fail('The SPIF challenge could not be consumed. Request a new challenge.', 409);
+
+    const derivedAddress = normalizeSpifAddress(verdict?.address);
+    if (verdict?.valid !== true || !derivedAddress || derivedAddress.toUpperCase() !== challenge.address.toUpperCase()) {
+      return fail('The SPIF signature could not be verified for this address. The challenge has been used.', 400);
+    }
+
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE investors SET spif_status='verified' WHERE id=? AND user_id=? AND spif_address=? COLLATE NOCASE
+        AND EXISTS (SELECT 1 FROM spif_link_challenges WHERE id=? AND used_at=?)`)
+        .bind(user.investorId, user.id, challenge.address, challengeId, usedAt),
+      env.DB.prepare(`INSERT INTO audit_events (timestamp,actor_user_id,actor_email,action,target_id,details)
+        SELECT ?,?,?, 'Verified SPIF Address', ?, 'USI SPHINCS+ ownership proof verified by the configured protocol verifier.'
+        WHERE EXISTS (SELECT 1 FROM spif_link_challenges WHERE id=? AND used_at=?)`)
+        .bind(nowIso(), user.id, user.email, user.investorId, challengeId, usedAt),
+    ]);
+    if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) return fail('The SPIF challenge could not be consumed. Request a new challenge.', 409);
+    return json({ ok: true, address: challenge.address, status: 'verified' });
+  }
+
+  if (url.pathname === '/api/claims' || url.pathname.startsWith('/api/claims/')) {
+    return fail('SPX claims are disabled. A verified SPIF link and an implemented, enabled claim system are required.', 403);
+  }
+
   if (url.pathname === '/api/payments' && request.method === 'POST') {
     if (admin || !user.investorId) return fail('Investor access required.', 403);
     const config = await getConfig(env);
-    if (!config.real_payments_enabled) return fail('Payment submissions are disabled until the portal is approved for real payments.', 403);
+    if (!realPaymentsEnabled(env)) return fail('Payments are closed. Payment submissions are disabled.', 403);
+    const investorIdentity = await env.DB.prepare('SELECT spif_address,spif_status FROM investors WHERE id=? AND user_id=?')
+      .bind(user.investorId, user.id).first();
+    if (!investorIdentity || investorIdentity.spif_status !== 'verified' || !investorIdentity.spif_address) {
+      return fail('Link and verify your SPIF address in Account Settings before purchasing SPX.', 403);
+    }
     const body = await readJson(request);
     if (!body) return fail('Invalid request body.');
     const stage = await env.DB.prepare('SELECT * FROM sale_stages WHERE id=? AND enabled=1 AND status=\'Active\'').bind(body.stageId).first();
@@ -225,8 +394,7 @@ export async function handlePortalData(request, env, url, user) {
         env.DB.prepare(`INSERT INTO investments (id, investor_id, sale_stage_id, chain, asset, tx_hash, amount_usdt,
           amount_usdt_micros, token_price_snapshot, allocation_spx, allocation_units, payment_status,
           treasury_wallet, sender_wallet, submitted_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?
-          WHERE ? + COALESCE((SELECT SUM(allocation_units) FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'),0) <= ?
-          AND EXISTS (SELECT 1 FROM portal_config WHERE key='real_payments_enabled' AND value_json='true')`)
+          WHERE ? + COALESCE((SELECT SUM(allocation_units) FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'),0) <= ?`)
           .bind(id, investor.id, stage.id, body.chain, body.asset, hash, amountText, Number(amount), stage.token_price, allocationText, allocation.toString(), treasury.address, String(body.senderWallet).slice(0, 128), timestamp, allocation.toString(), stage.id, cap.toString()),
         env.DB.prepare(`INSERT INTO notifications (id, investor_id, recipient_role, title, message, category, created_at)
           VALUES (?, ?, 'investor', 'Payment submitted', ?, 'payment', ?)`)
@@ -251,6 +419,7 @@ export async function handlePortalData(request, env, url, user) {
   if (reviewMatch && request.method === 'POST') {
     const body = await readJson(request);
     if (!body || !['Verified', 'Rejected'].includes(body.decision)) return fail('Choose an approval or rejection decision.');
+    if (body.decision === 'Verified' && !realPaymentsEnabled(env)) return fail('Payments are closed. Payment approvals are disabled.', 403);
     const note = String(body.note || '').trim().slice(0, 1000);
     if (!note) return fail('A review note is required.');
     const timestamp = nowIso();
@@ -432,7 +601,7 @@ export async function handlePortalData(request, env, url, user) {
 
   if (url.pathname === '/api/admin/config' && request.method === 'PUT') {
     const body = await readJson(request);
-    if (typeof body?.realPaymentsEnabled !== 'boolean') return fail('Payment control flag is invalid.');
+    if (!body || Object.hasOwn(body, 'realPaymentsEnabled')) return fail('Payment availability is controlled by the PAYMENTS_ENABLED Worker environment variable.');
     let treasury = await env.DB.prepare("SELECT value_json FROM portal_config WHERE key='treasury'").first();
     treasury = safeJson(treasury?.value_json, { networks: {} });
     if (body.treasury) {
@@ -459,17 +628,10 @@ export async function handlePortalData(request, env, url, user) {
         networks: nextNetworks,
       };
     }
-    if (body.realPaymentsEnabled) {
-      const stages = await env.DB.prepare("SELECT COUNT(*) AS count FROM sale_stages WHERE enabled=1 AND status='Active' AND CAST(token_price AS REAL)>0").first();
-      const configured = NETWORKS.some((network) => isValidWallet(network, treasury.networks?.[network]?.address) && isValidWallet(network, treasury.networks?.[network]?.contractAddress));
-      if (!stages.count || !configured) return fail('Enable an active sale stage and configure at least one receiving wallet and asset contract first.');
-    }
     await env.DB.batch([
-      env.DB.prepare("UPDATE portal_config SET value_json=?,updated_at=?,updated_by=? WHERE key='real_payments_enabled'")
-        .bind(JSON.stringify(body.realPaymentsEnabled), nowIso(), user.id),
       env.DB.prepare("UPDATE portal_config SET value_json=?,updated_at=?,updated_by=? WHERE key='treasury'")
         .bind(JSON.stringify(treasury), nowIso(), user.id),
-      auditStatement(env, user, body.realPaymentsEnabled ? 'Enabled Real Payment Submissions' : 'Disabled Real Payment Submissions', 'real-payments', `Real payments ${body.realPaymentsEnabled ? 'enabled' : 'disabled'}.`),
+      auditStatement(env, user, 'Updated Treasury Configuration', 'treasury', 'Updated receiving wallet or public treasury details.'),
     ]);
     return json({ ok: true });
   }

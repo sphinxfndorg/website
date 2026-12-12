@@ -1,8 +1,9 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-sphinxfoundation-6029feb0-3129-4dd8-bda1-5fe4d46c07ac",
+      "database": "(default)",
       "rules": "main/firestore.rules"
     }
-  ]
+  ],
+  "emulators": { "firestore": { "port": 8080 } }
 }

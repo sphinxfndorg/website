@@ -1,12 +1,14 @@
 import { ArrowUpRight, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { SpxLogo } from '../../components/common/SpxLogo';
 import { portalAuth } from '../../services/auth';
 import { useSpxStore } from '../../store/useSpxStore';
+import { getSafeReturnPath } from '../../utils/portalLinks';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const authenticateUser = useSpxStore((state) => state.authenticateUser);
   const refreshPortal = useSpxStore((state) => state.refreshPortal);
   const [email, setEmail] = useState('');
@@ -22,7 +24,8 @@ export function LoginPage() {
       const { user } = await portalAuth.login(email, password);
       authenticateUser(user);
       await refreshPortal();
-      navigate(user.role === 'admin' ? '/admin' : '/', { replace: true });
+      const returnPath = getSafeReturnPath(searchParams.get('redirect'));
+      navigate(returnPath ?? (user.role === 'admin' ? '/admin' : '/'), { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to sign in.');
     } finally {

@@ -1,6 +1,7 @@
 import { CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { StatusBadge } from '../../components/badges/StatusBadge';
+import { CopyButton } from '../../components/common/CopyButton';
 import { useSpxStore } from '../../store/useSpxStore';
 import { BlockchainNetwork } from '../../types/spx';
 
@@ -16,6 +17,8 @@ export function AccountSettingsPage() {
   const session = useSpxStore((s) => s.session);
   const investors = useSpxStore((s) => s.investors);
   const updateInvestorProfile = useSpxStore((s) => s.updateInvestorProfile);
+  const issueSpifChallenge = useSpxStore((s) => s.issueSpifChallenge);
+  const verifySpifAddress = useSpxStore((s) => s.verifySpifAddress);
 
   const investor = investors.find((i) => i.id === session.activeInvestorId) ?? investors[0];
 
@@ -23,6 +26,11 @@ export function AccountSettingsPage() {
   const [email, setEmail] = useState(investor.email);
   const [country, setCountry] = useState(investor.country);
   const [walletAddress, setWalletAddress] = useState(investor.walletAddress);
+  const [spifAddress, setSpifAddress] = useState(investor.spifAddress);
+  const [spifChallenge, setSpifChallenge] = useState<{ id: string; text: string; available: boolean } | null>(null);
+  const [spifProofJson, setSpifProofJson] = useState('');
+  const [spifMessage, setSpifMessage] = useState('');
+  const [spifBusy, setSpifBusy] = useState(false);
   const [preferredNetwork, setPreferredNetwork] = useState<BlockchainNetwork>(
     investor.preferredNetwork
   );
@@ -44,6 +52,7 @@ export function AccountSettingsPage() {
     setEmail(investor.email);
     setCountry(investor.country);
     setWalletAddress(investor.walletAddress);
+    setSpifAddress(investor.spifAddress);
     setPreferredNetwork(investor.preferredNetwork);
     setNotifications(investor.notifications);
   }, [investor]);
@@ -81,6 +90,39 @@ export function AccountSettingsPage() {
     if (!result.ok) { setSecurityMessage({ type: 'err', text: result.error || 'Unable to change password.' }); return; }
     setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
     setSecurityMessage({ type: 'ok', text: 'Password updated. All active sessions were revoked; sign in again.' });
+  };
+
+  const handleIssueSpifChallenge = async () => {
+    setSpifBusy(true); setSpifMessage('');
+    const result = await issueSpifChallenge(spifAddress);
+    setSpifBusy(false);
+    if (!result.ok || !result.challenge || !result.challengeId) {
+      setSpifMessage(result.error || 'Unable to issue SPIF challenge.');
+      return;
+    }
+    setSpifChallenge({ id: result.challengeId, text: result.challenge, available: Boolean(result.proofVerificationAvailable) });
+    setSpifProofJson('');
+    setSpifAddress(result.address || spifAddress);
+    setSpifMessage(result.proofVerificationAvailable
+      ? 'Challenge issued. Sign the exact text in USI, then submit its signature and public key.'
+      : 'Challenge issued, but verification is not configured yet. The address remains unverified and claims stay blocked.');
+  };
+
+  const handleVerifySpif = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!spifChallenge) return;
+    setSpifBusy(true); setSpifMessage('');
+    let proof: { purpose?: string; challengeId?: string; signature?: string; publicKey?: string };
+    try { proof = JSON.parse(spifProofJson); } catch {
+      setSpifBusy(false); setSpifMessage('Paste the proof JSON copied from USI.'); return;
+    }
+    if (proof.purpose !== 'SPHINX:SPIF-OWNERSHIP:V1' || proof.challengeId !== spifChallenge.id || !proof.signature || !proof.publicKey) {
+      setSpifBusy(false); setSpifMessage('This USI proof does not match the current ownership challenge.'); return;
+    }
+    const result = await verifySpifAddress({ challengeId: spifChallenge.id, signature: proof.signature, publicKey: proof.publicKey });
+    setSpifBusy(false);
+    setSpifMessage(result.ok ? 'SPIF ownership verified.' : (result.error || 'SPIF ownership verification failed.'));
+    if (result.ok) setSpifChallenge(null);
   };
 
   return (
@@ -244,6 +286,34 @@ export function AccountSettingsPage() {
           </button>
         </div>
       </form>
+
+      <section className="rounded-xl bg-[#0F172A] border border-slate-800/90 p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-white">SPIF identity for future claims</h3>
+            <p className="mt-1 text-xs leading-5 text-slate-400">Paste the public SPIF address shown by USI. Ownership requires a one-time challenge signed in USI. Never paste or upload a private key or seed phrase.</p>
+          </div>
+          <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${investor.spifStatus === 'verified' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
+            {investor.spifStatus === 'verified' ? 'Verified' : 'Unverified'}
+          </span>
+        </div>
+        <label className="block space-y-1.5">
+          <span className="text-xs font-medium text-slate-300">SPIF address</span>
+          <input value={spifAddress} onChange={(event) => setSpifAddress(event.target.value)} placeholder="SPIF XXXX XXXX …" readOnly={investor.spifStatus === 'verified'} className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder:text-slate-600 read-only:text-slate-400" />
+        </label>
+        {investor.spifStatus !== 'verified' && <button type="button" disabled={spifBusy || !spifAddress.trim()} onClick={() => void handleIssueSpifChallenge()} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">{spifBusy ? 'Working…' : 'Issue ownership challenge'}</button>}
+        {spifChallenge && <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+          <p className="text-xs leading-5 text-slate-400">This challenge expires in 15 minutes and can be used once. Copy the exact text into USI’s ownership-signing action.</p>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-cyan-200">{spifChallenge.text}</pre>
+          <CopyButton value={spifChallenge.text} label="Copy challenge" />
+          {spifChallenge.available ? <form onSubmit={(event) => void handleVerifySpif(event)} className="space-y-3">
+            <label className="block space-y-1"><span className="text-xs text-slate-300">Paste the proof JSON copied from USI</span><textarea required value={spifProofJson} onChange={(event) => setSpifProofJson(event.target.value)} className="min-h-32 w-full rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-[11px] text-white" /></label>
+            <button type="submit" disabled={spifBusy} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-50">Verify SPIF ownership</button>
+          </form> : <p className="text-xs text-amber-200">The protocol verifier is not connected. Proof submission is disabled; no address can be marked verified yet.</p>}
+        </div>}
+        {spifMessage && <p role="status" className="text-xs leading-5 text-slate-300">{spifMessage}</p>}
+        <p className="text-[11px] leading-5 text-slate-500">SPIF ownership remains unverified until a configured protocol verifier validates the USI SPHINCS+ signature and public-key-derived address. Claims stay blocked until a claim system is separately implemented and enabled.</p>
+      </section>
 
       {/* Account Security & 2FA */}
       <section className="rounded-xl bg-[#0F172A] border border-slate-800/90 p-5 sm:p-6 space-y-6">

@@ -52,7 +52,7 @@ export function HomePage() {
         }
       })
       .catch(() => {
-        // Retain baseline briefings if Firestore is unreachable
+        // Retain baseline briefings if the public blog API is unreachable.
       });
     return () => {
       active = false;

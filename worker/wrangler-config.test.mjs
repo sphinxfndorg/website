@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const config = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
+
+test('staging uses its own Worker, closed payment flag, host, assets, and isolated D1 name', () => {
+  const staging = config.env.staging;
+  assert.equal(config.keep_vars, true);
+  assert.equal(staging.name, 'website-staging');
+  assert.equal(staging.vars.APP_ENV, 'staging');
+  assert.equal(staging.vars.PAYMENTS_ENABLED, 'false');
+  assert.equal(staging.vars.SPIF_SITE_DOMAIN, 'spx-staging.sphinxfnd.org');
+  assert.equal(staging.vars.PORTAL_ORIGIN, 'https://spx-staging.sphinxfnd.org');
+  assert.deepEqual(staging.d1_databases.map(({ binding }) => binding), ['DB']);
+  assert.equal(staging.d1_databases[0].database_name, 'sphinx-ico-portal-staging');
+  assert.equal(staging.d1_databases[0].database_id, undefined, 'Wrangler auto-provisions staging D1 by its distinct name; do not copy the production database ID.');
+  assert.ok(staging.routes.some((route) => route.pattern === 'spx-staging.sphinxfnd.org' && route.custom_domain));
+});
+
+test('production domain and production D1 remain separate from staging configuration', () => {
+  assert.equal(config.vars.APP_ENV, 'production');
+  assert.equal(config.vars.SPIF_SITE_DOMAIN, 'spx.sphinxfnd.org');
+  assert.equal(config.vars.PAYMENTS_ENABLED, 'false');
+  assert.equal(config.d1_databases[0].database_name, 'sphinx-ico-portal');
+  assert.equal(config.env.staging.d1_databases[0].database_name === config.d1_databases[0].database_name, false);
+});

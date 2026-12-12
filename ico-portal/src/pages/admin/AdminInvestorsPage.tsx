@@ -1,11 +1,13 @@
-import { Ban, CheckCircle2, Copy, Download, Edit3, Eye, KeyRound, Search, UserPlus } from 'lucide-react';
+import { Ban, CheckCircle2, Copy, Download, Edit3, Eye, KeyRound, Link2, Search, UserPlus } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { StatusBadge } from '../../components/badges/StatusBadge';
+import { CopyButton } from '../../components/common/CopyButton';
 import { ModalShell } from '../../components/modals/ModalShell';
 import { addDecimals } from '../../services/calculation/tokenMath';
 import { useSpxStore } from '../../store/useSpxStore';
-import { Investor, InvestorAccountStatus } from '../../types/spx';
+import { Investor, InvestorAccountStatus, SaleStageId } from '../../types/spx';
 import { exportToCsv } from '../../utils/csvExport';
+import { createSaleStageUrl } from '../../utils/portalLinks';
 import {
   formatDateShort,
   formatSpx,
@@ -15,6 +17,7 @@ import {
 
 export function AdminInvestorsPage() {
   const investors = useSpxStore((s) => s.investors);
+  const stages = useSpxStore((s) => s.stages);
   const investments = useSpxStore((s) => s.investments);
   const adminUpdateInvestor = useSpxStore((s) => s.adminUpdateInvestor);
   const toggleSuspendInvestor = useSpxStore((s) => s.toggleSuspendInvestor);
@@ -34,6 +37,8 @@ export function AdminInvestorsPage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteType, setInviteType] = useState<Investor['investorType']>('Individual');
   const [oneTimeLink, setOneTimeLink] = useState('');
+  const [linkInvestor, setLinkInvestor] = useState<Investor | null>(null);
+  const [linkStageId, setLinkStageId] = useState<SaleStageId>('angel');
   const [formError, setFormError] = useState('');
 
   const investorMetrics = useMemo(() => {
@@ -98,6 +103,10 @@ export function AdminInvestorsPage() {
     const result = await issuePasswordReset(investorId);
     if (result.ok && result.resetUrl) setOneTimeLink(result.resetUrl); else setFormError(result.error || 'Unable to issue reset link.');
   };
+
+  const personalizedSaleLink = linkInvestor
+    ? createSaleStageUrl(linkStageId, linkInvestor.id)
+    : '';
 
   const handleExport = () => {
     exportToCsv(
@@ -223,6 +232,12 @@ export function AdminInvestorsPage() {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => { setLinkInvestor(inv); setLinkStageId(stages[0]?.id ?? 'angel'); }}
+                          title="Generate a phase link for this investor"
+                          className="p-1.5 rounded-md border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+                        ><Link2 className="w-3.5 h-3.5" /></button>
+                        <button
+                          type="button"
                           onClick={() => void handleResetLink(inv.id)}
                           title="Issue one-time password reset link"
                           className="p-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
@@ -346,6 +361,15 @@ export function AdminInvestorsPage() {
 
       <ModalShell open={Boolean(oneTimeLink)} onClose={() => setOneTimeLink('')} title="One-time account link" subtitle="Copy this link now and send it to the investor through your approved channel. It will not be shown again.">
         <div className="space-y-3"><code className="block max-h-24 overflow-auto break-all rounded-lg bg-slate-950 border border-slate-800 p-3 text-[11px] text-blue-200">{oneTimeLink}</code><button type="button" onClick={() => void navigator.clipboard.writeText(oneTimeLink)} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs text-white"><Copy className="w-3.5 h-3.5" />Copy link</button></div>
+      </ModalShell>
+
+      <ModalShell open={Boolean(linkInvestor)} onClose={() => setLinkInvestor(null)} title={linkInvestor ? `Phase link · ${linkInvestor.name}` : 'Phase link'} subtitle="This link selects a sale phase for this investor. It does not grant access; the investor must sign in to their own account.">
+        {linkInvestor && <div className="space-y-4 text-xs">
+          <label className="block space-y-1.5"><span className="text-slate-300">Sale phase</span><select value={linkStageId} onChange={(event) => setLinkStageId(event.target.value as SaleStageId)} className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-white">{stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.name} · {stage.status}{stage.enabled ? '' : ' · Disabled'}</option>)}</select></label>
+          <code className="block break-all rounded-lg border border-slate-800 bg-slate-950 p-3 text-[11px] text-cyan-200">{personalizedSaleLink}</code>
+          <CopyButton value={personalizedSaleLink} label="Copy investor phase link" />
+          <p className="text-[11px] leading-5 text-slate-500">The link contains the investor ID only to personalize the page. The Worker still identifies the signed-in investor from the session and processes payments only for that account. The link cannot make an inactive phase purchasable.</p>
+        </div>}
       </ModalShell>
 
       {/* Edit Investor Modal */}

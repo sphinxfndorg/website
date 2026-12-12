@@ -26,7 +26,7 @@ export function BlogPage() {
         }
       })
       .catch(() => {
-        // Baseline briefings remain visible if network/Firestore is unavailable
+        // Baseline briefings remain visible if the public blog API is unavailable.
       });
     return () => {
       active = false;

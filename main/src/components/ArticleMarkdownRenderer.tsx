@@ -1,11 +1,16 @@
 import { parseArticleMarkdown } from '../services/blogService';
+import { blogHtmlHasMarkup, sanitizeBlogHtml } from '../../../shared/blog-html-sanitizer.js';
 
 interface ArticleMarkdownRendererProps {
   content: string;
 }
 
 export function ArticleMarkdownRenderer({ content }: ArticleMarkdownRendererProps) {
-  const blocks = parseArticleMarkdown(content);
+  const safeHtml = sanitizeBlogHtml(content);
+  if (blogHtmlHasMarkup(safeHtml)) {
+    return <div className="blog-safe-content" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
+  }
+  const blocks = parseArticleMarkdown(safeHtml);
 
   if (blocks.length === 0) {
     return (

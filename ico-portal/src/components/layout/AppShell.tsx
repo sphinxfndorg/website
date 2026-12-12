@@ -28,7 +28,7 @@ export function AppShell({ children }: AppShellProps) {
         <div className="px-4 lg:px-6 py-2 bg-slate-900/50 border-b border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
           <span>{realPaymentsEnabled
             ? 'Payments enabled · send only the configured USDT asset and submit the transaction for manual review.'
-            : 'Real payments are disabled. No funds are accepted until an administrator enables the server-side payment control.'}</span>
+            : 'Payments are closed. Do not send funds or submit a payment.'}</span>
           <span className="font-mono text-slate-500">SPX ICO Portal</span>
         </div>
 

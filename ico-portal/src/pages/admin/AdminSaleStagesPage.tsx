@@ -1,9 +1,11 @@
 import { CheckCircle2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { StatusBadge } from '../../components/badges/StatusBadge';
+import { CopyButton } from '../../components/common/CopyButton';
 import { addDecimals } from '../../services/calculation/tokenMath';
 import { useSpxStore } from '../../store/useSpxStore';
 import { SaleStage, SaleStageStatus } from '../../types/spx';
+import { createSaleStageUrl } from '../../utils/portalLinks';
 import { formatDateTime, formatSpx } from '../../utils/formatters';
 
 function StageConfigCard({ stage }: { stage: SaleStage }) {
@@ -56,6 +58,14 @@ function StageConfigCard({ stage }: { stage: SaleStage }) {
           </div>
         </div>
         <StatusBadge status={enabled ? status : 'Paused'} />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-cyan-100">Public phase link</div>
+          <div className="mt-1 break-all font-mono text-[10px] text-slate-400">{createSaleStageUrl(stage.id)}</div>
+        </div>
+        <CopyButton value={createSaleStageUrl(stage.id)} label="Copy phase link" compact />
       </div>
 
       <div className="flex items-center justify-between p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-xs">
@@ -173,7 +183,7 @@ export function AdminSaleStagesPage() {
       <div>
         <h2 className="text-xl font-semibold text-white">Sale Stage Management</h2>
         <p className="text-xs text-slate-400 mt-0.5">
-          Configure pricing, caps, windows, and active status. Price modifications are logged and never alter historical investment prices.
+          Configure each phase and copy its shareable link here. Links preselect the phase; they do not open accounts or bypass login. Price changes never alter historical investment prices.
         </p>
       </div>
 

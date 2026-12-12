@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { AdminAllocationsPage } from './pages/admin/AdminAllocationsPage';
@@ -28,10 +28,12 @@ import { useSpxStore } from './store/useSpxStore';
 import { portalAuth } from './services/auth';
 import { portalRequest } from './services/portalApi';
 import { AccountLinkPage } from './pages/auth/AccountLinkPage';
+import { getSafeReturnPath } from './utils/portalLinks';
 
 function PortalRouter() {
   const session = useSpxStore((s) => s.session);
   const authenticateUser = useSpxStore((s) => s.authenticateUser);
+  const location = useLocation();
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
@@ -60,7 +62,10 @@ function PortalRouter() {
         <Route path="/register" element={<AccountLinkPage purpose="invite" />} />
         <Route path="/invite/:token" element={<AccountLinkPage purpose="invite" />} />
         <Route path="/reset-password/:token" element={<AccountLinkPage purpose="password_reset" />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route
+          path="*"
+          element={<Navigate to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />}
+        />
       </Routes>
     );
   }
@@ -90,6 +95,10 @@ function PortalRouter() {
   return (
     <AppShell>
       <Routes>
+        <Route
+          path="/login"
+          element={<Navigate to={getSafeReturnPath(new URLSearchParams(location.search).get('redirect')) ?? (session.role === 'admin' ? '/admin' : '/')} replace />}
+        />
         {/* Investor Portal Routes */}
         <Route
           path="/"

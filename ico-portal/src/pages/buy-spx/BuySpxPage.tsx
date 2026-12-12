@@ -4,7 +4,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { StatusBadge } from '../../components/badges/StatusBadge';
 import { CopyButton } from '../../components/common/CopyButton';
 import {
@@ -27,6 +27,7 @@ const NETWORK_OPTIONS: BlockchainNetwork[] = [
 ];
 
 export function BuySpxPage() {
+  const [searchParams] = useSearchParams();
   const session = useSpxStore((s) => s.session);
   const investors = useSpxStore((s) => s.investors);
   const stages = useSpxStore((s) => s.stages);
@@ -34,12 +35,17 @@ export function BuySpxPage() {
   const treasuryConfig = useSpxStore((s) => s.treasuryConfig);
   const realPaymentsEnabled = useSpxStore((s) => s.realPaymentsEnabled);
   const submitInvestment = useSpxStore((s) => s.submitInvestment);
+  const logout = useSpxStore((s) => s.logout);
 
   const activeInvestor = investors.find((i) => i.id === session.activeInvestorId) ?? investors[0];
   const enabledNetworks = NETWORK_OPTIONS.filter((network) => treasuryConfig.networks[network]?.address && treasuryConfig.networks[network]?.contractAddress);
 
   const firstActiveStage = stages.find((s) => s.enabled && s.status === 'Active')?.id ?? 'angel';
-  const [selectedStageId, setSelectedStageId] = useState<SaleStageId>(firstActiveStage);
+  const linkedStage = searchParams.get('stage');
+  const initialStage = linkedStage === 'angel' || linkedStage === 'private' || linkedStage === 'public'
+    ? linkedStage
+    : firstActiveStage;
+  const [selectedStageId, setSelectedStageId] = useState<SaleStageId>(initialStage);
   const [usdtInput, setUsdtInput] = useState('10000');
   const [confirmedStageStep, setConfirmedStageStep] = useState(false);
 
@@ -51,6 +57,7 @@ export function BuySpxPage() {
   const [submittedRecordId, setSubmittedRecordId] = useState<string | null>(null);
 
   const selectedStage = stages.find((s) => s.id === selectedStageId) ?? stages[0];
+  const linkedInvestorId = searchParams.get('investorId');
 
   // Calculate remaining token allocation per stage
   const stageAvailability = useMemo(() => {
@@ -146,9 +153,20 @@ export function BuySpxPage() {
     setTxHash('');
   };
 
+  if (linkedInvestorId && linkedInvestorId !== session.activeInvestorId) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-2xl border border-amber-500/25 bg-amber-500/5 p-6 text-sm text-slate-200">
+        <h2 className="text-lg font-semibold text-white">This link is for another investor</h2>
+        <p className="mt-2 text-slate-400">Sign in with the account associated with this link. Investor links do not grant access to another account or its records.</p>
+        <button type="button" onClick={logout} className="mt-4 inline-flex rounded-lg bg-blue-600 px-4 py-2 font-medium text-white">Log out and switch account</button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
-      {!realPaymentsEnabled && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">Real payment submissions are disabled. No funds should be sent. An administrator must configure and explicitly enable payment collection after testing and legal review.</div>}
+      {!realPaymentsEnabled && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">Payments are closed. Do not send funds or submit a payment while the server-side payment control is off.</div>}
+      {activeInvestor?.spifStatus !== 'verified' && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Link and prove ownership of your SPIF address in <Link to="/settings" className="font-semibold underline underline-offset-2">Account Settings</Link> before purchasing. The portal will not accept a purchase until ownership is verified.</div>}
       {/* Page Intro */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -355,7 +373,7 @@ export function BuySpxPage() {
 
             <button
               type="button"
-              disabled={Boolean(validationError)}
+              disabled={Boolean(validationError) || activeInvestor?.spifStatus !== 'verified'}
               onClick={handleConfirmCalculator}
               className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-medium transition-colors"
             >
@@ -372,6 +390,11 @@ export function BuySpxPage() {
           confirmedStageStep ? 'opacity-100' : 'opacity-90'
         }`}
       >
+        {activeInvestor?.spifStatus !== 'verified' ? (
+          <div className="lg:col-span-12 rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-sm text-amber-100">
+            Payment instructions are hidden until you link your SPIF address and prove ownership in <Link to="/settings" className="font-semibold underline underline-offset-2">Account Settings</Link>. Do not send funds before ownership verification.
+          </div>
+        ) : <>
         {/* Step 3: Payment Instructions */}
         <div className="lg:col-span-5 rounded-xl bg-[#0F172A] border border-slate-800/90 p-5 sm:p-6 space-y-5">
           <div>
@@ -514,13 +537,14 @@ export function BuySpxPage() {
             </span>
             <button
               type="submit"
-              disabled={!realPaymentsEnabled || Boolean(validationError)}
+              disabled={!realPaymentsEnabled || Boolean(validationError) || activeInvestor?.spifStatus !== 'verified'}
               className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-medium transition-colors whitespace-nowrap"
             >
               Submit Payment
             </button>
           </div>
         </form>
+        </>}
       </section>
     </div>
   );

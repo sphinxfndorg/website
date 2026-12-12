@@ -5,8 +5,13 @@
   "scripts": {
     "build": "npm --prefix main run build && npm --prefix ico-portal run build && node scripts/assemble-site.mjs",
     "build:ci": "node scripts/build-ci.mjs",
+    "test": "node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs && npm --prefix main run test:firestore-rules",
     "dev": "npm --prefix main run dev",
     "dev:portal": "npm --prefix ico-portal run dev",
-    "lint": "npm --prefix main run lint && npm --prefix ico-portal run lint"
+    "lint": "npm --prefix main run lint && npm --prefix ico-portal run lint",
+    "integrity:check": "node scripts/integrity-check.mjs"
+  },
+  "dependencies": {
+    "parse5": "^8.1.1"
   }
 }

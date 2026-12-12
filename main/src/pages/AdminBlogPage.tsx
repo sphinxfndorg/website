@@ -29,7 +29,7 @@ import {
   estimateReadingTime,
   fetchAllAdminPosts,
   fetchDelegatedAdmins,
-  FirestoreBlogPost,
+  D1BlogPost,
   PostStatus,
   removeDelegatedAdmin,
   saveBlogPost,
@@ -68,7 +68,7 @@ export function AdminBlogPage() {
   } = useFirebaseAuth();
 
   const [tab, setTab] = useState<WorkspaceTab>('articles');
-  const [posts, setPosts] = useState<FirestoreBlogPost[]>([]);
+  const [posts, setPosts] = useState<D1BlogPost[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | PostStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -155,7 +155,7 @@ export function AdminBlogPage() {
     setFeedback(null);
   };
 
-  const selectArticleForEdit = (post: FirestoreBlogPost) => {
+  const selectArticleForEdit = (post: D1BlogPost) => {
     setEditingSlug(post.slug);
     setSlugTouched(true);
     setForm({
@@ -200,7 +200,7 @@ export function AdminBlogPage() {
         text:
           targetStatus === 'published'
             ? 'Article published to the live Sphinx blog.'
-            : 'Draft saved securely in Firestore.',
+            : 'Draft saved securely in D1.',
       });
     } catch (err) {
       setFeedback({
@@ -244,8 +244,8 @@ export function AdminBlogPage() {
         type: 'success',
         text:
           added > 0
-            ? `Imported ${added} baseline Sphinx technical briefing(s) into Firestore.`
-            : 'All baseline technical briefings are already present in Firestore.',
+            ? `Imported ${added} baseline Sphinx technical briefing(s) into D1.`
+            : 'All baseline technical briefings are already present in D1.',
       });
     } catch (err) {
       setFeedback({
@@ -385,7 +385,7 @@ export function AdminBlogPage() {
                 <Link to="/blog" className="hover:text-[var(--accent-cyan)]">
                   Return to Public Blog
                 </Link>
-                <span>Protected by Firebase Auth &amp; Firestore Rules</span>
+                <span>Protected by Cloudflare Access, Firebase Auth, and Worker role checks</span>
               </div>
             </div>
           </div>
@@ -604,13 +604,13 @@ export function AdminBlogPage() {
 
                 {postsLoading ? (
                   <p className="text-xs text-[var(--text-muted)] py-6 text-center">
-                    Loading Firestore articles...
+                    Loading D1 articles...
                   </p>
                 ) : filteredPosts.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-5 text-center space-y-3">
                     <p className="text-xs text-[var(--text-secondary)]">
                       {posts.length === 0
-                        ? 'No custom articles saved in Firestore yet. Write a new post or import the 4 baseline technical briefings to edit them.'
+                        ? 'No articles are stored in D1 yet. Write a new post or import the baseline technical briefings to edit them.'
                         : 'No articles match the current filter.'}
                     </p>
                     {posts.length === 0 && (

@@ -9,7 +9,13 @@
     "command": "npm run build:ci"
   },
   "vars": {
-    "PORTAL_ORIGIN": "https://spx.sphinxfnd.org"
+    "PAYMENTS_ENABLED": "false",
+    "APP_ENV": "production",
+    "SPIF_SITE_DOMAIN": "spx.sphinxfnd.org",
+    "PORTAL_ORIGIN": "https://spx.sphinxfnd.org",
+    "SPHINX_CHAIN_ID": "7331",
+    "FIREBASE_PROJECT_ID": "sphinx-fnd",
+    "BLOG_ADMIN_EMAIL": "foundersphinx@gmail.com"
   },
   "routes": [
     {
@@ -49,5 +55,39 @@
   },
   "compatibility_flags": [
     "nodejs_compat"
-  ]
+  ],
+  "keep_vars": true,
+  "env": {
+    "staging": {
+      "name": "website-staging",
+      "workers_dev": true,
+      "vars": {
+        "PAYMENTS_ENABLED": "false",
+        "APP_ENV": "staging",
+        "SPIF_SITE_DOMAIN": "spx-staging.sphinxfnd.org",
+        "PORTAL_ORIGIN": "https://spx-staging.sphinxfnd.org",
+        "SPIF_VERIFIER_URL": "https://spif-verifier-staging.sphinxfnd.org/",
+        "ADMIN_ACCESS_HOSTS": "spx-staging.sphinxfnd.org",
+        "SPHINX_CHAIN_ID": "7331",
+        "FIREBASE_PROJECT_ID": "sphinx-fnd",
+        "BLOG_ADMIN_EMAIL": "foundersphinx@gmail.com"
+      },
+      "routes": [
+        { "pattern": "spx-staging.sphinxfnd.org", "custom_domain": true }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "sphinx-ico-portal-staging",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "assets": {
+        "directory": "dist",
+        "binding": "ASSETS",
+        "run_worker_first": true,
+        "not_found_handling": "single-page-application"
+      }
+    }
+  }
 }

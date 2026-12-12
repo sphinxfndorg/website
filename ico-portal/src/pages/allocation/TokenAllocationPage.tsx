@@ -73,7 +73,7 @@ export function TokenAllocationPage() {
             {formatSpx(eligibleTokenAllocation)}
           </div>
           <div className="text-xs text-slate-400 font-mono tabular-nums">
-            Token claims and transfers are disabled
+            Token claims and transfers are disabled; SPIF ownership must be verified first
           </div>
         </div>
 
@@ -138,7 +138,7 @@ export function TokenAllocationPage() {
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
         )}
         <p>
-          Allocation integrity rule: Only investments with <strong className="text-white">Verified</strong> payment status contribute toward your server-recorded SPX allocation. Pending and rejected payments do not count. The portal does not offer token claims or transfers.
+          Allocation integrity rule: Only investments with <strong className="text-white">Verified</strong> payment status contribute toward your server-recorded SPX allocation. Pending and rejected payments do not count. SPIF addresses remain unverified until a real protocol verifier checks USI proof, and the portal does not offer token claims or transfers.
         </p>
       </div>
 
