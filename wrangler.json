@@ -5,6 +5,9 @@
     "enabled": true
   },
   "main": "worker/main.js",
+  "build": {
+    "command": "npm run build:ci"
+  },
   "vars": {
     "PORTAL_ORIGIN": "https://spx.sphinxfnd.org"
   },
