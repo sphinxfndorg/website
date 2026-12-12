@@ -18,6 +18,11 @@ const DROPDOWNS: Record<DropdownGroup['id'], DropdownGroup> = {
     mainPath: '/technology',
     items: [
       {
+        label: 'Protocol Overview',
+        to: '/protocol',
+        description: 'The Sphinx protocol, its principles, and design goals',
+      },
+      {
         label: 'Protocol Architecture',
         to: '/technology',
         description: 'PBFT consensus, non-RSA VDF, and 8-layer stack',
@@ -54,6 +59,16 @@ const DROPDOWNS: Record<DropdownGroup['id'], DropdownGroup> = {
         to: '/roadmap',
         description: 'Phase 0 to Phase 6 protocol milestones',
       },
+      {
+        label: 'Network Status',
+        to: '/network',
+        description: 'Network architecture, nodes, and operating status',
+      },
+      {
+        label: 'SPX Tokenomics',
+        to: '/spx',
+        description: 'Token utility, allocation, and economics',
+      },
     ],
   },
   resources: {
@@ -70,6 +85,11 @@ const DROPDOWNS: Record<DropdownGroup['id'], DropdownGroup> = {
         label: 'Community',
         to: '/community',
         description: 'GitHub, Telegram, and contributor channels',
+      },
+      {
+        label: 'Foundation',
+        to: '/foundation',
+        description: 'The foundation’s mission, governance, and work',
       },
       {
         label: 'GitHub Repository',
@@ -116,6 +136,9 @@ export function Navbar() {
   const isActive = (path: string) =>
     location.pathname === path || location.pathname.startsWith(`${path}/`);
 
+  const isDropdownActive = (group: DropdownGroup) =>
+    isActive(group.mainPath) || group.items.some((item) => !item.external && isActive(item.to));
+
   const renderDropdown = (group: DropdownGroup) => {
     const isOpen = openDropdown === group.id;
     return (
@@ -131,7 +154,7 @@ export function Navbar() {
           aria-haspopup="menu"
           onClick={() => setOpenDropdown(isOpen ? null : group.id)}
           className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-            isActive(group.mainPath)
+            isDropdownActive(group)
               ? 'text-[var(--accent-cyan)]'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
@@ -186,6 +209,34 @@ export function Navbar() {
     );
   };
 
+  const renderMobileDropdown = (group: DropdownGroup) => (
+    <details key={group.id} open={isDropdownActive(group)} className="border-b border-[var(--border-subtle)]">
+      <summary className={`flex min-h-[48px] cursor-pointer list-none items-center justify-between text-sm font-medium transition-colors [&::-webkit-details-marker]:hidden ${isDropdownActive(group) ? 'text-[var(--accent-cyan)]' : 'text-[var(--text-primary)]'}`}>
+        {group.label}
+        <ChevronDown className="h-4 w-4 text-[var(--text-muted)] transition-transform open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="space-y-1 pb-3 pl-3">
+        {group.items.map((item) => {
+          const className = 'block rounded-md px-3 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]';
+          const content = (
+            <>
+              <span className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
+                {item.label}
+                {item.external && <ExternalLink className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />}
+              </span>
+              <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">{item.description}</span>
+            </>
+          );
+          return item.external ? (
+            <a key={item.label} href={item.to} target="_blank" rel="noopener noreferrer" className={className}>{content}</a>
+          ) : (
+            <Link key={item.label} to={item.to} className={className}>{content}</Link>
+          );
+        })}
+      </div>
+    </details>
+  );
+
   return (
     <header
       ref={navRef}
@@ -212,48 +263,8 @@ export function Navbar() {
 
         {/* Desktop Navigation */}
         <nav aria-label="Main navigation" className="hidden xl:flex items-center gap-1">
-          <Link
-            to="/protocol"
-            className={`px-2.5 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-              isActive('/protocol')
-                ? 'text-[var(--accent-cyan)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Protocol
-          </Link>
           {renderDropdown(DROPDOWNS.technology)}
           {renderDropdown(DROPDOWNS.ecosystem)}
-          <Link
-            to="/network"
-            className={`px-2.5 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-              isActive('/network')
-                ? 'text-[var(--accent-cyan)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Network
-          </Link>
-          <Link
-            to="/spx"
-            className={`px-2.5 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-              isActive('/spx')
-                ? 'text-[var(--accent-cyan)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            SPX
-          </Link>
-          <Link
-            to="/foundation"
-            className={`px-2.5 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-              isActive('/foundation')
-                ? 'text-[var(--accent-cyan)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Foundation
-          </Link>
           {renderDropdown(DROPDOWNS.resources)}
           <Link
             to="/blog"
@@ -325,36 +336,9 @@ export function Navbar() {
           className="xl:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 max-h-[calc(100vh-4rem)] overflow-y-auto"
         >
           <div className="flex flex-col divide-y divide-[var(--border-subtle)]">
-            <Link to="/protocol" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Protocol
-            </Link>
-            <Link to="/technology" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Technology &amp; Architecture
-            </Link>
-            <Link to="/spif" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              SPIF Identity
-            </Link>
-            <Link to="/ecosystem" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Ecosystem
-            </Link>
-            <Link to="/network" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Network Status
-            </Link>
-            <Link to="/spx" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              SPX Tokenomics
-            </Link>
-            <Link to="/roadmap" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Roadmap
-            </Link>
-            <Link to="/foundation" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Foundation
-            </Link>
-            <Link to="/resources" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Resources
-            </Link>
-            <Link to="/developers" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
-              Developers
-            </Link>
+            {renderMobileDropdown(DROPDOWNS.technology)}
+            {renderMobileDropdown(DROPDOWNS.ecosystem)}
+            {renderMobileDropdown(DROPDOWNS.resources)}
             <Link to="/blog" className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]">
               Blog
             </Link>
