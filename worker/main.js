@@ -257,6 +257,12 @@ export default {
       return env.ASSETS.fetch(foundationUrl);
     }
 
+    // The asset directory is an internal Worker path, not a public portal URL.
+    // Send direct visits to its directory URL to the supported login route.
+    if (url.hostname === "spx.sphinxfnd.org" && /^\/ico-portal-assets\/?$/.test(url.pathname)) {
+      return Response.redirect(new URL("/login", url), 302);
+    }
+
     if (url.hostname === "spx.sphinxfnd.org" && !url.pathname.startsWith("/ico-portal/")) {
       url.pathname = "/ico-portal-assets/index.html";
       return env.ASSETS.fetch(new Request(url, request));
