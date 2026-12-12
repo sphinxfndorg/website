@@ -181,7 +181,10 @@ function PortalRouter() {
 }
 
 export default function App() {
-  const basename = window.location.pathname.startsWith('/ico-portal') ? '/ico-portal' : '/';
+  const pathname = window.location.pathname;
+  const portalPrefix = '/ico-portal';
+  const isPortalPath = pathname === portalPrefix || pathname.startsWith(`${portalPrefix}/`);
+  const basename = isPortalPath ? portalPrefix : '/';
   return (
     <BrowserRouter basename={basename}>
       <PortalRouter />
