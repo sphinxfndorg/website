@@ -44,15 +44,32 @@ npx wrangler d1 execute sphinx-ico-portal-staging --env staging --remote --comma
 
 **Check:** the staging migration list shows migrations `0001` through `0005` applied and expected tables exist. Confirm each command targets only the staging D1 UUID recorded in `wrangler.json`.
 
-Configure staging secrets separately from production. In Firebase Authentication for `sphinx-fnd`, enable Email/Password and Google providers and add `spx-staging.sphinxfnd.org` as an authorized domain before deployment and admin sign-in. Configure `MFA_ENCRYPTION_KEY` for the Worker; configure `SPIF_VERIFIER_TOKEN` only when the staging verifier is available. These are **STAGING WRITES** to Worker/Firebase configuration. Do not reuse production secret values. Keep `PAYMENTS_ENABLED` set to `false`.
+Before deployment, in Firebase Authentication for `sphinx-fnd`, enable Email/Password and Google providers and add `spx-staging.sphinxfnd.org` as an authorized domain. This Firebase Console change is a **STAGING WRITE** and requires project access in the Console.
 
-Deploy only the staging environment:
+Create the staging Worker and custom domain with the first staging deployment:
 
 ```sh
 npx wrangler deploy --env staging
 ```
 
-**Check:** Cloudflare shows Worker `website-staging`, domain `spx-staging.sphinxfnd.org`, and the separately created staging D1 with the configured UUID. Confirm `website-staging` has `PAYMENTS_ENABLED=false` and both admin systems require an active TOTP session.
+**Check:** Cloudflare shows Worker `website-staging`, domain `spx-staging.sphinxfnd.org`, and the separately created staging D1 with the configured UUID. Confirm `website-staging` has `PAYMENTS_ENABLED=false`. Admin enrollment remains unavailable until the MFA encryption secret is configured.
+
+After the Worker exists, configure its secrets separately from production. `wrangler secret put` creates and deploys a Worker version immediately, so never use it for production in this staging sequence. Generate a unique staging encryption key in a password manager, enter it only at Wrangler's hidden prompt, and do not put it in command arguments or repository files:
+
+```sh
+npx wrangler secret put MFA_ENCRYPTION_KEY --env staging
+npx wrangler secret list --env staging
+```
+
+Only after the staging verifier is running and has passed its checks, add the same verifier token to the staging Worker using `npx wrangler secret put SPIF_VERIFIER_TOKEN --env staging`. This also publishes a staging Worker version. Keep the verifier token out of `wrangler.json`; keep `PAYMENTS_ENABLED` set to `false`.
+
+After secrets are in place, run the staging deployment command once more to publish the current checked-in code/configuration:
+
+```sh
+npx wrangler deploy --env staging
+```
+
+**Check:** confirm `MFA_ENCRYPTION_KEY` appears by name in the staging secret list (its value must remain hidden), and confirm `website-staging` still has `PAYMENTS_ENABLED=false`, the staging D1 UUID, and both admin systems requiring an active TOTP session.
 
 **Rollback:** roll `website-staging` back to its previous version (or disable the staging Worker), remove the staging custom domain/route, and preserve or delete only the staging D1 after checking its contents. D1 migrations are forward-only; do not reverse them with ad hoc SQL. Never point staging at `sphinx-ico-portal`.
 
