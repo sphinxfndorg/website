@@ -58,13 +58,15 @@ sequenceDiagram
   else Existing binding
     Worker->>D1: Require the same Firebase UID
   end
-  alt Investor role
+  alt Investor role with valid invite and matching UID
     Worker->>D1: Store SHA-256 hash of random 30-minute session
     Worker-->>UI: HttpOnly, Secure, SameSite=Strict session cookie + CSRF token
-  else Admin role
-    Worker-->>UI: MFA challenge; no normal admin session yet
-  else No invite, wrong UID, unverified/disabled/revoked identity
-    Worker-->>UI: Reject; issue no session
+  else Not an investor role
+    alt Admin role
+      Worker-->>UI: MFA challenge; no normal admin session yet
+    else No authorized role, wrong UID, or unverified/disabled/revoked identity
+      Worker-->>UI: Reject; issue no session
+    end
   end
   UI->>Worker: GET /api/auth/me and investor APIs with session cookie
   Worker->>D1: Resolve session and scope records to investor ID
@@ -125,17 +127,19 @@ sequenceDiagram
   Worker->>D1: Load exact challenge; require unused and unexpired
   Worker->>Verifier: HTTPS proof request with bearer token
   Verifier->>Verifier: Verify SPHINCS+ signature and derive address from public key
-  alt Valid proof and derived address matches
-    Verifier-->>Worker: valid + canonical derived address
-    Worker->>D1: Consume challenge; mark address verified
-    Worker-->>Portal: Verified address
-  else Invalid proof or address mismatch
-    Verifier-->>Worker: Invalid
-    Worker->>D1: Consume completed invalid challenge; keep address unverified
-    Worker-->>Portal: Reject proof
-  else Verifier unavailable
+  alt Verifier unavailable
     Verifier--xWorker: Timeout or network error
     Worker-->>Portal: Fail closed; leave address unverified and challenge retryable until expiry
+  else Verifier responds
+    alt Valid proof and derived address matches
+      Verifier-->>Worker: valid + canonical derived address
+      Worker->>D1: Consume challenge; mark address verified
+      Worker-->>Portal: Verified address
+    else Invalid proof or address mismatch
+      Verifier-->>Worker: Invalid
+      Worker->>D1: Consume completed invalid challenge; keep address unverified
+      Worker-->>Portal: Reject proof
+    end
   end
 ```
 
