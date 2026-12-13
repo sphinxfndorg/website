@@ -9,7 +9,52 @@ The public site at `https://sphinxfnd.org` is built from [`main/`](main/), a Rea
 - `worker/` — Cloudflare Worker routes for portal APIs and subdomain sites.
 - `migrations/` — Cloudflare D1 schema migrations for the portal.
 - `blocks/`, `fnd/`, `wp/` — explorer, foundation, and whitepaper site sources.
-- `dist/` — assembled Cloudflare Pages assets generated during build; do not edit by hand.
+- `dist/` — assembled static assets served by the Cloudflare Worker; generated during build and not edited by hand.
+
+## Technical stack and architecture
+
+The site is built as two browser applications plus a JavaScript edge Worker. The Worker serves the built files, routes API requests, verifies identity and roles, and reads or writes application data in Cloudflare D1. Firebase is used for sign-in and the main site's App Check; it is not the application database.
+
+| Layer | Technologies | What it does |
+| --- | --- | --- |
+| Main public website (`main/`) | React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7 | Public Sphinx Foundation pages, public blog, and the blog editor UI. Vite compiles the app into static files. |
+| ICO portal (`ico-portal/`) | React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7, Zustand, Decimal.js, Recharts | Investor and fund administrator dashboards. Zustand holds current client UI/session state in memory; D1 remains the authoritative source for portal records and permissions. |
+| Shared UI | Lucide icons, Motion | Icons and interface animation in the browser applications. |
+| Identity and abuse protection | Firebase Authentication JavaScript SDK, Firebase App Check with reCAPTCHA Enterprise | Firebase provides Google and email/password identity. The Worker independently verifies Firebase ID tokens and account status. App Check is initialized for the main site; enforcement is a separate Firebase setting and remains off until enabled there. |
+| Edge application/API | Cloudflare Workers, Wrangler, JavaScript modules, Web Crypto | `worker/main.js` handles `/api/*`, host-based routing, Firebase token checks, cookie sessions, CSRF, rate limits, security headers, and static asset responses. |
+| Application storage | Cloudflare D1 (SQLite) and numbered SQL migrations | Stores portal users, sessions, investors, SPIF challenges, sale and payment records, blog posts, editor allowlists, and audit records. SQL values are bound parameters; D1 is not accessed directly by browser code. |
+| Blog content security | `parse5` HTML parser and shared allowlist sanitizer | The Worker sanitizes submitted blog HTML before storing or returning it. Public blog reads come from D1; Firestore is not the active CMS database. |
+| Ownership proof | USI desktop app and a separate Go verifier in the protocol repository | USI signs the server-issued SPIF ownership challenge locally. The website Worker sends the proof to the configured HTTPS verifier with a bearer secret. The verifier checks the SPHINCS+ signature and derived address. The website never receives the investor's private key. |
+| Static sub-sites | Existing `blocks/`, `fnd/`, and `wp/` assets | The build copies these site bundles into the same Worker asset directory. The Worker maps their hostnames to the corresponding asset paths. |
+| Build and checks | Node.js 20.19+, npm, lockfiles, Vite, Node test runner, Firebase Emulator Suite | npm installs the locked dependency trees; Vite builds each app; assembly creates `dist/`; Node runs Worker/shared/importer tests; the Firebase emulator runs Firestore rules tests. |
+
+### Request and data flow
+
+```mermaid
+flowchart LR
+  B[Browser] -->|static page and assets| W[Cloudflare Worker]
+  B -->|Firebase sign-in| F[Firebase Authentication]
+  B -->|HTTPS /api request with ID token or session cookie| W
+  W -->|verify token and account status| F
+  W -->|prepared SQL| D[(Cloudflare D1)]
+  W -->|ownership challenge| B
+  B -->|copy challenge| U[USI desktop app]
+  U -->|signature and public key| B
+  B -->|ownership proof| W
+  W -->|proof + bearer auth| G[Go SPIF verifier]
+  G -->|verified address result| W
+```
+
+1. **Page delivery:** Vite builds the public site and ICO portal separately. `scripts/assemble-site.mjs` copies the portal and legacy sub-site bundles into `dist/`. The Worker asset binding serves those files and routes `sphinxfnd.org`, `spx.sphinxfnd.org`, `adm.sphinxfnd.org`, `blocks.sphinxfnd.org`, `foundation.sphinxfnd.org`, and `whitepaper.sphinxfnd.org`. The `adm` host must route both the portal HTML and its `/ico-portal/assets/*` files or the browser displays a blank page.
+2. **Sign-in:** Firebase creates the browser identity. The browser sends its Firebase ID token to the Worker. The Worker checks its cryptographic signature and claims, checks Firebase account status, then applies the correct D1 invitation or role rules. It issues a short-lived server session in secure cookies. Admin actions additionally require the appropriate Worker-verified TOTP session and CSRF checks.
+3. **Data access:** browser code calls the Worker API. The Worker scopes investor queries to the authenticated investor, enforces admin/editor roles on every protected endpoint, validates input, and uses parameterized D1 statements. D1, rather than browser state, is authoritative for account roles, investments, blog posts, and audit history.
+4. **Blog editing:** a Google-authenticated editor submits blog changes to `/api/admin/blog`. The Worker checks Firebase identity, the D1 UID allowlist, active TOTP session, and CSRF/origin, sanitizes HTML, then writes D1. Public article requests read published D1 rows. Firestore retains only legacy published-post reads under restrictive rules; writes are denied.
+5. **SPIF ownership:** the Worker issues a single-use, expiring challenge bound to the configured site domain, chain, investor, and address. USI displays and signs the exact challenge locally. The Worker calls the external Go verifier over HTTPS using `SPIF_VERIFIER_TOKEN`; verifier downtime fails closed and leaves the address unverified. Production and staging use separate allowed domains and verifier settings.
+6. **Payment and claims:** payment submissions and approvals are rejected unless the Worker configuration is exactly `PAYMENTS_ENABLED="true"`; the checked-in value is `false`. When enabled in a separately reviewed future release, submissions are manually checked by an admin. The portal does not move funds or distribute tokens, and claim endpoints remain disabled.
+
+### Dependency and build boundaries
+
+This repository has three npm lockfiles: one at the root for Wrangler, build assembly, and shared tools; one in `main/`; and one in `ico-portal/`. Bun is not part of the build. `npm run build:ci` runs `npm ci` for both apps and then the root build, so Cloudflare Workers Builds can use the same reproducible npm install path. The Worker itself is deployed with Wrangler from `wrangler.json`; that file defines production and an isolated staging Worker/D1 environment. Secrets such as `MFA_ENCRYPTION_KEY` and `SPIF_VERIFIER_TOKEN` are configured outside source control as Worker secrets.
 
 ## Local development
 
