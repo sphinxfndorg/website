@@ -66,6 +66,8 @@ export function AdminBlogPage() {
     signInWithGoogle,
     signOutUser,
     completeTotp,
+    bootstrapPrimaryBlogAdmin,
+    refreshAdminAccess,
     beginTotpEnrollment,
     activateTotpEnrollment,
   } = useFirebaseAuth();
@@ -404,6 +406,8 @@ export function AdminBlogPage() {
 
   // Signed in, but not an administrator
   if (!isAdmin) {
+    const isPrimaryBootstrapCandidate = user?.email?.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+    const canBootstrapPrimary = isPrimaryBootstrapCandidate && authError?.includes('Blog administrator allowlist entry required.');
     return (
       <>
         <PageMeta
@@ -421,21 +425,21 @@ export function AdminBlogPage() {
                   Administrator Access Restricted
                 </h1>
                 <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                  {authError
-                    ? authError
-                    : <>Your signed-in account ({user.email}) is not registered as a Sphinx Blog administrator. Ask the primary administrator ({BOOTSTRAPPED_ADMIN_EMAIL}) to add your Firebase UID below, or switch accounts.</>}
+                  {canBootstrapPrimary
+                    ? <>This is the configured primary blog administrator account. An operator must issue a one-time setup token bound to your Firebase UID before you can enroll Google Authenticator.</>
+                    : authError || <>Your signed-in account ({user.email}) is not registered as a Sphinx Blog editor. Ask the primary administrator ({BOOTSTRAPPED_ADMIN_EMAIL}) to add your Firebase UID, or switch accounts.</>}
                 </p>
               </div>
 
-              {authError?.includes('Complete administrator TOTP verification') && (
+              {(authError?.includes('Complete administrator TOTP verification') || canBootstrapPrimary) && (
                 <div className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
-                  <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { await completeTotp(totpCode.trim()); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'TOTP verification failed.'); } }} className="space-y-3">
+                  {!canBootstrapPrimary && <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { await completeTotp(totpCode.trim()); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'TOTP verification failed.'); } }} className="space-y-3">
                     <label className="block text-sm text-[var(--text-secondary)]">Google Authenticator code or unused recovery code<input required value={totpCode} onChange={(event) => setTotpCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" className="mt-2 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 font-mono tracking-widest text-[var(--text-primary)]" /></label>
                     <button className="rounded bg-[var(--accent-cyan)] px-4 py-2 font-semibold text-slate-950">Verify TOTP</button>
-                  </form>
-                  {!setupInfo ? <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { setSetupInfo(await beginTotpEnrollment(setupTokenInput.trim())); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'Unable to start TOTP enrollment.'); } }} className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-                    <label className="block text-sm text-[var(--text-secondary)]">First-time enrollment setup token<input required value={setupTokenInput} onChange={(event) => setSetupTokenInput(event.target.value)} autoComplete="off" className="mt-2 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 font-mono text-[var(--text-primary)]" /></label>
-                    <button className="rounded border border-[var(--border-strong)] px-4 py-2 text-[var(--text-primary)]">Begin authenticator setup</button>
+                  </form>}
+                  {!setupInfo ? <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { setSetupInfo(canBootstrapPrimary ? await bootstrapPrimaryBlogAdmin(setupTokenInput.trim()) : await beginTotpEnrollment(setupTokenInput.trim())); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'Unable to start TOTP enrollment.'); } }} className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+                    <label className="block text-sm text-[var(--text-secondary)]">{canBootstrapPrimary ? 'Primary administrator bootstrap token' : 'First-time enrollment setup token'}<input required value={setupTokenInput} onChange={(event) => setSetupTokenInput(event.target.value)} autoComplete="off" className="mt-2 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 font-mono text-[var(--text-primary)]" /></label>
+                    <button className="rounded border border-[var(--border-strong)] px-4 py-2 text-[var(--text-primary)]">{canBootstrapPrimary ? 'Provision primary editor and begin setup' : 'Begin authenticator setup'}</button>
                   </form> : <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
                     <p className="text-sm text-[var(--text-secondary)]">Add this key to Google Authenticator, then enter the first code to activate it. The key is shown only during this setup.</p>
                     <code className="block break-all rounded bg-black/30 p-3 font-mono text-sm text-[var(--accent-cyan)]">{setupInfo.secret}</code>
@@ -446,7 +450,7 @@ export function AdminBlogPage() {
                     </form>
                   </div>}
                   {mfaFeedback && <p role="status" className="text-sm text-[var(--accent-cyan)]">{mfaFeedback}</p>}
-                  {recoveryCodes.length > 0 && <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3"><p className="mb-2 text-sm font-semibold text-amber-300">Save these one-time recovery codes now.</p><code className="block break-all font-mono text-xs text-[var(--text-primary)]">{recoveryCodes.join(' · ')}</code></div>}
+                  {recoveryCodes.length > 0 && <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3 space-y-3"><p className="mb-2 text-sm font-semibold text-amber-300">Save these one-time recovery codes now.</p><code className="block break-all font-mono text-xs text-[var(--text-primary)]">{recoveryCodes.join(' · ')}</code><button type="button" onClick={async () => { try { await refreshAdminAccess(); setRecoveryCodes([]); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'Unable to open the editor workspace.'); } }} className="rounded bg-[var(--accent-cyan)] px-4 py-2 text-sm font-semibold text-slate-950">I saved them — continue to the Blog Studio</button></div>}
                 </div>
               )}
 

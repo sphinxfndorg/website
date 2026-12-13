@@ -132,7 +132,7 @@ export function LoginPage() {
             {error && <details className="mt-5 rounded-xl border border-slate-800 p-4"><summary className="cursor-pointer text-sm font-semibold text-slate-300">Administrator first-time setup or authenticator recovery</summary><form onSubmit={handleEnrollment} className="mt-4 space-y-3"><p className="text-xs leading-5 text-slate-400">Sign in with the verified administrator Firebase account first. Then paste the short-lived D1 setup token supplied by the operator.</p><input required value={setupToken} onChange={(e) => setSetupToken(e.target.value)} placeholder="One-time setup token" className="h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-white" /><button disabled={busy || !firebaseAuth.currentUser} className="h-12 w-full rounded-lg bg-slate-700 text-sm font-semibold text-white">Start setup</button></form></details>}
             {!adminLogin && <><div className="my-7 h-px bg-slate-800" /><p className="text-sm leading-6 text-slate-400">Need an account? <Link className="font-semibold text-cyan-300 underline" to={`/register${email ? `?email=${encodeURIComponent(email)}` : ''}`}>Register with an invitation</Link><span className="mt-2 block text-[13px] text-slate-500">Firebase accounts without a matching D1 invitation cannot access portal data.</span></p></>}
           </>}
-        </div><p className="mt-6 text-center text-xs text-slate-600">Sphinx Foundation · SPX Investor Portal</p></section>
+        </div><p className="mt-6 text-center text-xs text-slate-600">Sphinx Foundation · {adminLogin ? 'SPX Administration Portal' : 'SPX Investor Portal'}</p></section>
       </div>
     </main>
   );

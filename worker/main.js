@@ -349,7 +349,15 @@ async function handleRequest(request, env) {
         url.searchParams.set('admin', '1');
         return Response.redirect(url, 302);
       }
-      url.pathname = '/ico-portal-assets/';
+      if (url.pathname.startsWith('/ico-portal/')) {
+        const portalPath = url.pathname.slice('/ico-portal/'.length);
+        const isAsset = portalPath.startsWith('assets/') || portalPath.startsWith('src/');
+        url.pathname = isAsset
+          ? `/ico-portal-assets/${portalPath}`
+          : '/ico-portal-assets/';
+      } else {
+        url.pathname = '/ico-portal-assets/';
+      }
       return env.ASSETS.fetch(new Request(url, request));
     }
     if (portal && url.hostname === portal.siteDomain && !url.pathname.startsWith("/ico-portal/")) {

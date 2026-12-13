@@ -321,9 +321,15 @@ Compare counts against the reviewed export; inspect every preview-reported chang
 There are two distinct administrator roles:
 
 - **ICO portal admin:** a D1 `users.role='admin'` account created once through `/api/auth/bootstrap-admin`. Use the email set by `BOOTSTRAP_ADMIN_EMAIL`; no default account exists.
-- **Blog primary admin:** a verified Firebase Google identity matching `BLOG_ADMIN_EMAIL` in [`wrangler.json`](wrangler.json), currently `foundersphinx@gmail.com`, with an active D1 UID allowlist row. The blog primary can add/revoke delegated blog editors after completing TOTP. The imported Firebase UID must match the signing-in user exactly.
+- **Blog primary admin:** a verified Firebase Google identity matching `BLOG_ADMIN_EMAIL` in [`wrangler.json`](wrangler.json), currently `foundersphinx@gmail.com`. On first setup, the Worker creates the D1 UID allowlist row only after that identity presents a one-time setup token bound to its Firebase UID. The blog primary can then add/revoke delegated blog editors after completing TOTP.
 
-Prepare identity details before deployment, but perform the portal bootstrap only after the canary Worker is live in step 9. The imported Firebase UID/email must match the account that will sign into Blog Admin.
+After the Worker and blog CMS are live, open `https://sphinxfnd.org/admin/blog` and sign in with the verified Google account matching `BLOG_ADMIN_EMAIL`. Copy the Firebase UID shown on the restricted-access page. Create a one-time token for that exact UID and production environment:
+
+```sh
+node scripts/create-admin-mfa-setup-token.mjs blog <FIREBASE_UID> production
+```
+
+Run the D1 insert command printed by the script, then deliver the raw token to the primary editor through a channel separate from Google sign-in. The primary editor enters it on the CMS page. The Worker verifies the Google identity, configured primary email, active Firebase account, recent authentication, and unused/unexpired UID-bound token; it then creates the primary `blog_admins` row and starts TOTP enrollment. The editor must confirm the first authenticator code and save the one-time recovery codes. Subsequent editors sign in with Google, provide their Firebase UID to the primary editor, and are added from the CMS **Editors** panel. They enroll TOTP with a separate one-time token generated for their UID.
 
 ## 9. Upload and gradually deploy the Worker
 

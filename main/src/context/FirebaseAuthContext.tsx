@@ -8,6 +8,8 @@ interface FirebaseAuthContextValue {
   authReady: boolean; user: User | null; isAdmin: boolean; isBootstrappedAdmin: boolean;
   adminChecking: boolean; authError: string | null; signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>; completeTotp: (code: string) => Promise<void>;
+  bootstrapPrimaryBlogAdmin: (setupToken: string) => Promise<BlogMfaSetup>;
+  refreshAdminAccess: () => Promise<void>;
   beginTotpEnrollment: (setupToken: string) => Promise<BlogMfaSetup>;
   activateTotpEnrollment: (code: string) => Promise<string[]>; clearAuthError: () => void;
 }
@@ -72,6 +74,14 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     await authenticatedRequest('/api/admin/blog/mfa/verify', user, { code });
     await checkAdmin(user);
   };
+  const bootstrapPrimaryBlogAdmin = async (setupToken: string) => {
+    if (!user) throw new Error('Sign in with Google first.');
+    return await authenticatedRequest('/api/admin/blog/bootstrap-primary', user, { setupToken }) as BlogMfaSetup;
+  };
+  const refreshAdminAccess = async () => {
+    if (!user) throw new Error('Sign in with Google first.');
+    await checkAdmin(user);
+  };
   const beginTotpEnrollment = async (setupToken: string) => {
     if (!user) throw new Error('Sign in with Google first.');
     return await authenticatedRequest('/api/admin/blog/mfa/enroll/start', user, { setupToken }) as BlogMfaSetup;
@@ -79,7 +89,6 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const activateTotpEnrollment = async (code: string) => {
     if (!user) throw new Error('Sign in with Google first.');
     const result = await authenticatedRequest('/api/admin/blog/mfa/enroll/activate', user, { code }) as { recoveryCodes: string[] };
-    await checkAdmin(user);
     return result.recoveryCodes;
   };
   const signOutUser = async () => {
@@ -90,7 +99,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     await signOut(auth);
   };
 
-  return <FirebaseAuthContext.Provider value={{ authReady, user, isAdmin, isBootstrappedAdmin, adminChecking, authError, signInWithGoogle, signOutUser, completeTotp, beginTotpEnrollment, activateTotpEnrollment, clearAuthError: () => setAuthError(null) }}>{children}</FirebaseAuthContext.Provider>;
+  return <FirebaseAuthContext.Provider value={{ authReady, user, isAdmin, isBootstrappedAdmin, adminChecking, authError, signInWithGoogle, signOutUser, completeTotp, bootstrapPrimaryBlogAdmin, refreshAdminAccess, beginTotpEnrollment, activateTotpEnrollment, clearAuthError: () => setAuthError(null) }}>{children}</FirebaseAuthContext.Provider>;
 }
 
 export function useFirebaseAuth() {

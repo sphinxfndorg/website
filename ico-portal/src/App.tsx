@@ -40,6 +40,17 @@ function PortalRouter() {
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
+    if (!adminHost) return;
+    document.title = 'SPX Administration Portal | Sphinx Foundation';
+    const description = document.querySelector('meta[name="description"]');
+    description?.setAttribute('content', 'Secure administrator sign-in for the Sphinx Foundation SPX portal. Authorized administrators must complete authenticator verification.');
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    ogTitle?.setAttribute('content', 'SPX Administration Portal | Sphinx Foundation');
+    const ogDescription = document.querySelector('meta[property="og:description"]');
+    ogDescription?.setAttribute('content', 'Secure administrator sign-in for the Sphinx Foundation SPX portal.');
+  }, [adminHost]);
+
+  useEffect(() => {
     let active = true;
     portalAuth.current().then(async ({ user }) => {
       if (!active) return;

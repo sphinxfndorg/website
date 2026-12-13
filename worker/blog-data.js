@@ -247,17 +247,42 @@ export async function handleBlogRequest(request, env, url) {
   if (url.pathname !== '/api/admin/blog' && !url.pathname.startsWith('/api/admin/blog/')) return null;
 
   const path = url.pathname;
-  const adminAuthRoute = path === '/api/admin/blog/mfa/enroll/start' || path === '/api/admin/blog/mfa/enroll/activate' || path === '/api/admin/blog/mfa/verify';
+  const primaryBootstrapRoute = path === '/api/admin/blog/bootstrap-primary';
+  const adminAuthRoute = primaryBootstrapRoute || path === '/api/admin/blog/mfa/enroll/start' || path === '/api/admin/blog/mfa/enroll/activate' || path === '/api/admin/blog/mfa/verify';
   if (adminAuthRoute) {
     const idToken = /^Bearer ([A-Za-z0-9._-]+)$/.exec(request.headers.get('authorization') || '')?.[1];
     const identity = await verifyFirebaseIdentity(request, env);
     if (!identity) return json({ error: 'A recent, verified Google sign-in is required.', code: 'invalid_identity' }, 401);
     if (identity.failure === 'reauth_required') return json({ error: 'Sign out and sign in with Google again; administrator authentication must be less than 10 minutes old.', code: identity.failure }, 401);
     if (identity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: identity.failure }, 401);
-    const role = await findRole(env, identity);
-    if (!role) return json({ error: 'Blog administrator allowlist entry required.', code: 'role_required' }, 403);
     const accountStatus = await verifyFirebaseAccountStatus(identity, idToken, env);
     if (accountStatus.status !== 200) return json({ error: accountStatus.error, code: accountStatus.code }, accountStatus.status);
+    if (primaryBootstrapRoute && request.method === 'POST') {
+      const body = await readJson(request, 4096);
+      if (!body || request.headers.get('Origin') !== new URL(request.url).origin || request.headers.get('X-Portal-Request') !== '1') return json({ error: 'Invalid request.' }, 403);
+      if (!await allowSetupAttempt(env, request, 'blog-primary-bootstrap')) return json({ error: 'Too many setup attempts. Try again later.' }, 429);
+      const primaryEmail = typeof env.BLOG_ADMIN_EMAIL === 'string' ? env.BLOG_ADMIN_EMAIL.trim().toLowerCase() : '';
+      if (!primaryEmail || identity.email !== primaryEmail) return json({ error: 'Only the configured primary blog administrator can bootstrap this account.' }, 403);
+      const existingPrimary = await env.DB.prepare('SELECT firebase_uid FROM blog_admins WHERE email=? COLLATE NOCASE').bind(primaryEmail).first();
+      if (existingPrimary) return json({ error: 'The primary blog administrator is already provisioned. Use the existing editor enrollment or recovery process.' }, 409);
+      const createdAt = new Date().toISOString();
+      try {
+        await env.DB.prepare(`INSERT INTO blog_admins(firebase_uid,email,label,added_by_uid,created_at,revoked_at)
+          VALUES(?,?,?,?,?,NULL)`).bind(identity.uid, primaryEmail, 'Primary administrator', identity.uid, createdAt).run();
+      } catch {
+        return json({ error: 'The primary blog administrator could not be provisioned. Check whether an allowlist row already exists.' }, 409);
+      }
+      const enrollment = await startEnrollmentResponse(env, 'blog', identity.uid, primaryEmail, body.setupToken, primaryEmail, 'admin');
+      if (!enrollment.ok) {
+        await env.DB.prepare('DELETE FROM blog_admins WHERE firebase_uid=? AND email=? COLLATE NOCASE AND added_by_uid=? AND created_at=? AND revoked_at IS NULL')
+          .bind(identity.uid, primaryEmail, identity.uid, createdAt).run();
+        return enrollment;
+      }
+      await appendAudit(env, identity, 'blog.admin.bootstrap', identity.uid, JSON.stringify({ email: primaryEmail }));
+      return enrollment;
+    }
+    const role = await findRole(env, identity);
+    if (!role) return json({ error: 'Blog administrator allowlist entry required.', code: 'role_required' }, 403);
     if (path === '/api/admin/blog/mfa/enroll/start' && request.method === 'POST') {
       const body = await readJson(request, 4096);
       if (!body || request.headers.get('Origin') !== new URL(request.url).origin || request.headers.get('X-Portal-Request') !== '1') return json({ error: 'Invalid request.' }, 403);
@@ -290,10 +315,11 @@ export async function handleBlogRequest(request, env, url) {
   if (firebaseIdentity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: firebaseIdentity.failure }, 401);
   const accountStatus = await verifyFirebaseAccountStatus(firebaseIdentity, idToken, env);
   if (accountStatus.status !== 200) return json({ error: accountStatus.error, code: accountStatus.code }, accountStatus.status);
-  const adminSession = await currentAdminSession(request, env, 'blog');
-  if (!adminSession || adminSession.subject !== firebaseIdentity.uid || adminSession.email !== firebaseIdentity.email) return json({ error: 'Complete administrator TOTP verification.' }, 401);
   const identity = firebaseIdentity;
   const role = await findRole(env, identity);
+  if (!role) return json({ error: 'Blog administrator allowlist entry required.', code: 'role_required' }, 403);
+  const adminSession = await currentAdminSession(request, env, 'blog');
+  if (!adminSession || adminSession.subject !== identity.uid || adminSession.email !== identity.email) return json({ error: 'Complete administrator TOTP verification.' }, 401);
   if (!role || role.role !== adminSession.role) return json({ error: 'Blog administrator role revoked.' }, 403);
 
   if (path === '/api/admin/blog/mfa/logout' && request.method === 'POST') {
