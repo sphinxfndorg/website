@@ -99,6 +99,58 @@ The blog studio is at `https://sphinxfnd.org/admin/blog`. Google sign-in uses Fi
 
 The primary editor is `foundersphinx@gmail.com` (the non-secret `BLOG_ADMIN_EMAIL` Worker variable). On first setup, sign in at `/admin/blog` with that verified Google account, copy the Firebase UID shown on the restricted page, and have an operator issue a one-time setup token bound to that UID with `node scripts/create-admin-mfa-setup-token.mjs blog <FIREBASE_UID> production`. The operator runs the D1 insert command printed by the script and delivers the raw token separately. After checking the verified Google identity, active Firebase status, configured primary email, recent authentication, and unused UID-bound token, the Worker creates the `blog_admins` row and starts TOTP enrollment. Delegated editors are added by the primary editor after they sign in and provide their Firebase UID. The primary editor can revoke them as well. All blog editors require a D1 allowlist row and a Worker TOTP session. D1 writes use bound SQL values; post HTML is sanitized server-side with the shared allowlist sanitizer. `FIREBASE_PROJECT_ID` identifies the Firebase project used for ID-token validation. ICO admin APIs require verified Firebase sign-in, a D1 admin role, and Worker-verified TOTP.
 
+### Blog editor provisioning and publishing flow
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Operator
+  actor Editor as Primary blog editor
+  actor Delegated as Delegated editor
+  participant Firebase as Firebase Auth
+  participant CMS as Blog Studio
+  participant Worker as Cloudflare Worker
+  participant D1 as Cloudflare D1
+
+  Editor->>Firebase: Sign in with Google and verified email
+  Firebase-->>Editor: Firebase ID token and UID
+  Editor->>CMS: Open /admin/blog before allowlist enrollment
+  CMS-->>Editor: Show UID and request one-time provisioning
+  Operator->>Operator: Run setup-token script bound to exact Firebase UID
+  Operator->>D1: Execute generated insert (only token hash and expiry stored)
+  Operator-->>Editor: Deliver raw single-use token out of band
+  Editor->>CMS: Submit ID token and setup token
+  CMS->>Worker: POST /api/admin/blog/bootstrap-primary
+  Worker->>Firebase: Verify token signature, issuer, audience, expiry, Google provider, email and account status
+  Worker->>D1: Match configured primary email, UID-bound token and unused state
+  Worker->>D1: Consume token; create primary blog_admins allowlist row
+  Worker-->>CMS: Start TOTP enrollment; no CMS admin session yet
+  Editor->>CMS: Confirm enrollment with first TOTP code
+  CMS->>Worker: Complete TOTP enrollment
+  Worker->>D1: Encrypt TOTP secret; store recovery-code hashes
+  Worker-->>Editor: Show recovery codes once
+
+  Note over Delegated,D1: Delegated editors are provisioned by the primary editor after the editor's Google sign-in.
+  Editor->>CMS: Add or revoke editor by Firebase UID/email
+  CMS->>Worker: Admin mutation with active TOTP session + CSRF
+  Worker->>D1: Check primary role and write allowlist/audit event
+
+  Delegated->>Firebase: Sign in with Google
+  Firebase-->>Delegated: Verified Firebase ID token
+  Delegated->>CMS: Authenticate and submit TOTP code
+  CMS->>Worker: Exchange identity and complete MFA
+  Worker->>D1: Require active blog_admins row; validate fresh, unused TOTP
+  Worker-->>CMS: Short-lived HttpOnly session + CSRF token
+  CMS->>Worker: Create/update/publish post with cookie + CSRF
+  Worker->>D1: Recheck editor role; sanitize HTML; write post and audit event
+  D1-->>CMS: Saved post status
+  CMS->>Worker: Public article request
+  Worker->>D1: Read published post
+  Worker-->>CMS: Sanitized published content
+```
+
+ICO fund-management administrators use a separate `users.role=admin` record, admin host and MFA enrollment. A person who needs both roles must be provisioned in both role systems and complete each system's MFA setup separately.
+
 ### Migration and local verification
 
 Apply D1 migrations from the project root with `npx wrangler d1 migrations apply sphinx-ico-portal --remote` after reviewing the target database. To migrate existing content, install the one-time exporter dependency with `npm install --prefix main --no-save firebase-admin`, authenticate Google Application Default Credentials for `sphinx-fnd`, then run `node scripts/migrate-firestore-blog.mjs export`. The export includes legacy posts and editor records and is ignored by Git. Import previews by default; `node scripts/migrate-firestore-blog.mjs import --apply` writes through the Cloudflare D1 API and requires `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN`. Review the export and target database ID before applying.

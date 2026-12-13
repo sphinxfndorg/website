@@ -23,6 +23,56 @@ The Worker also serves the existing website's static files from the repository r
 
 ## Investor account lifecycle
 
+### Investor identity and session flow
+
+This sequence shows the boundary between Firebase identity, the D1 invite, and the portal's own session. Firebase account creation alone never grants portal access.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Admin as Fund administrator
+  actor Investor
+  participant UI as ICO portal
+  participant Firebase as Firebase Auth
+  participant Worker as Cloudflare Worker
+  participant D1 as D1
+
+  Admin->>UI: Invite normalized investor email
+  UI->>Worker: POST /api/admin/investors/invite (admin session, TOTP, CSRF)
+  Worker->>D1: Insert invited investor/user row
+  D1-->>Worker: Investor ID and invited status
+  Worker-->>Admin: Registration URL (email hint, no bearer secret)
+  Admin-->>Investor: Share invite URL manually
+  Investor->>UI: Register or choose Google sign-in
+  UI->>Firebase: Create/sign in account
+  Firebase-->>Investor: Verify email when required
+  Investor->>UI: Continue with verified Firebase account
+  UI->>Firebase: Obtain Firebase ID token
+  UI->>Worker: POST /api/auth/session with ID token
+  Worker->>Firebase: Verify signature/claims and account not disabled/revoked
+  Firebase-->>Worker: Valid identity, verified email, provider, UID
+  Worker->>D1: Find active invite by normalized email
+  D1-->>Worker: Invited row and UID binding state
+  alt First successful login
+    Worker->>D1: Atomically bind Firebase UID to invited row
+  else Existing binding
+    Worker->>D1: Require the same Firebase UID
+  end
+  alt Investor role
+    Worker->>D1: Store SHA-256 hash of random 30-minute session
+    Worker-->>UI: HttpOnly, Secure, SameSite=Strict session cookie + CSRF token
+  else Admin role
+    Worker-->>UI: MFA challenge; no normal admin session yet
+  else No invite, wrong UID, unverified/disabled/revoked identity
+    Worker-->>UI: Reject; issue no session
+  end
+  UI->>Worker: GET /api/auth/me and investor APIs with session cookie
+  Worker->>D1: Resolve session and scope records to investor ID
+  D1-->>UI: Only the authenticated investor's records
+```
+
+Sign-in accepts Firebase email/password or Google accounts under the Firebase Spark plan. The Worker, rather than browser state, enforces the D1 invite, UID binding, role and record ownership. Admin sign-in continues through the additional MFA sequence below.
+
 ### 1. An administrator adds an invited email
 
 A portal administrator uses **Investor Management → Invite Investor**. The Worker creates the investor and an `invited` D1 `users` row. It returns a registration URL containing the email address, not a secret or bearer token. The administrator shares it manually. There is no public way to gain portal access: a Firebase account must use the exact verified email present in D1.
@@ -49,6 +99,48 @@ USI strictly parses the challenge, displays and confirms its site domain, chain 
 
 The Worker API endpoints are `POST /api/investor/spif/challenge` and `POST /api/investor/spif/verify`; both require the investor session and CSRF header. Proof verification is unavailable until both verifier settings are configured. Set `SPIF_VERIFIER_URL` to the HTTPS endpoint and store `SPIF_VERIFIER_TOKEN` with `npx wrangler secret put SPIF_VERIFIER_TOKEN`; never put the token in checked-in variables or frontend code. The Worker blocks payment submission and hides treasury instructions until SPIF status is verified. Claims remain disabled, and `/api/claims` returns `403` regardless of address status until a separate claim implementation is built and explicitly enabled. The current verified allocation ledger remains an internal accounting record only.
 
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Investor
+  participant Portal as ICO portal
+  participant Worker as Cloudflare Worker
+  participant D1 as D1
+  participant USI as USI desktop app
+  participant Verifier as Authenticated Go verifier
+
+  Investor->>USI: Create SPHINCS+ key pair locally
+  USI-->>Investor: Public SPIF address (private key stays local)
+  Investor->>Portal: Submit address and request proof challenge
+  Portal->>Worker: POST /api/investor/spif/challenge (session + CSRF)
+  Worker->>D1: Check address uniqueness; save unverified address and 15-minute challenge
+  D1-->>Worker: Challenge ID, nonce and expiry
+  Worker-->>Portal: Canonical challenge bound to site, chain, investor and address
+  Investor->>USI: Paste challenge
+  USI-->>Investor: Parse strictly; display bound fields and expiry
+  Investor->>USI: Confirm signing
+  USI-->>Investor: Sign exact UTF-8 challenge; return signature + public key only
+  Investor->>Portal: Submit proof
+  Portal->>Worker: POST /api/investor/spif/verify (session + CSRF)
+  Worker->>D1: Load exact challenge; require unused and unexpired
+  Worker->>Verifier: HTTPS proof request with bearer token
+  Verifier->>Verifier: Verify SPHINCS+ signature and derive address from public key
+  alt Valid proof and derived address matches
+    Verifier-->>Worker: valid + canonical derived address
+    Worker->>D1: Consume challenge; mark address verified
+    Worker-->>Portal: Verified address
+  else Invalid proof or address mismatch
+    Verifier-->>Worker: Invalid
+    Worker->>D1: Consume completed invalid challenge; keep address unverified
+    Worker-->>Portal: Reject proof
+  else Verifier unavailable
+    Verifier--xWorker: Timeout or network error
+    Worker-->>Portal: Fail closed; leave address unverified and challenge retryable until expiry
+  end
+```
+
+The transaction signer does not use this ownership challenge format. The verifier is an external HTTPS service authenticated with `SPIF_VERIFIER_TOKEN`; no browser call reaches it directly.
+
 ### Sale-phase links and investor-specific links
 
 An administrator generates sale-phase links from **Sale Stage Management**. Each phase (Angel, Private, or Public) has a shareable URL that opens Buy SPX with that phase preselected. These links are useful for directing investors to the right sale information; they do not create an account, authenticate anyone, or make a disabled, paused, upcoming, or closed phase available for purchase.
@@ -68,6 +160,38 @@ Email/password reset is sent by Firebase Auth from the login screen or Account S
 New investor records begin with **Pending KYC**. An administrator must complete the project's identity checks and change the account to **Verified** before the investor can submit a payment. An unverified account can sign in, but payment submission is rejected by the Worker.
 
 ## Buying SPX: investor payment flow
+
+### Current payment gate and manual review
+
+This flow documents both the current closed state and the server-side sequence required if payments are explicitly enabled in a separately reviewed release. The committed configuration is `PAYMENTS_ENABLED="false"`; no transfer should be made while the gate is closed.
+
+```mermaid
+flowchart TD
+  A[Investor opens Buy SPX] --> B{Worker PAYMENTS_ENABLED exactly true?}
+  B -->|No: missing, false, or any other value| C[UI says payments are closed]
+  C --> D[Worker rejects payment submission]
+  C --> E[Worker rejects payment approval]
+  D --> F[No payment record or allocation is created]
+  E --> G[No approval state change]
+
+  B -->|Yes, only after reviewed enablement| H{Investor verified and SPIF ownership verified?}
+  H -->|No| I[Reject; do not show receiving instructions]
+  H -->|Yes| J{Sale stage active and server configuration valid?}
+  J -->|No| K[Reject submission]
+  J -->|Yes| L[Worker returns configured network, treasury and token contract]
+  L --> M[Investor sends USDT directly from own wallet]
+  M --> N[Investor submits chain, asset, amount, sender and transaction hash]
+  N --> O[Worker revalidates all fields and calculates SPX allocation server-side]
+  O --> P{Unique chain + transaction hash?}
+  P -->|No| Q[Reject duplicate]
+  P -->|Yes| R[Create Pending investment]
+  R --> S[Admin checks transaction in official block explorer]
+  S --> T{Admin decision with note}
+  T -->|Approve| U[Store Verified status, reviewer, time, note and audit event]
+  U --> V[Record accounting allocation only; no token transfer]
+  T -->|Reject| W[Store Rejected status, reviewer, time, reason and audit event]
+  W --> X[No automatic refund or chain reversal]
+```
 
 ### Before accepting funds
 
@@ -98,6 +222,25 @@ The administrator records a review note and either:
 The Worker never trusts a receiving address sent in a payment request. Receiving addresses and token contract addresses come from server-side D1 configuration. Payment status and allocation values are changed through the admin review API, not by the investor's browser.
 
 ## Allocation records and future mainnet claims
+
+### Claim endpoint: current behavior
+
+```mermaid
+sequenceDiagram
+  actor Investor
+  participant Portal as ICO portal
+  participant Worker as Cloudflare Worker
+  participant D1 as D1 allocation ledger
+  Investor->>Portal: Open allocation or claim area
+  Portal->>Worker: Request allocations / POST /api/claims
+  Worker->>D1: Read only the signed-in investor's allocation records
+  D1-->>Portal: Internal ledger totals and statuses
+  Worker-->>Portal: Claim request returns 403; claiming is disabled
+  Note over Investor,Worker: No wallet signing, claim transaction, token transfer, or claim record exists in this release.
+  Note over D1: A Verified allocation is accounting data, not an on-chain balance or a distribution promise.
+```
+
+The diagram above describes deployed behavior. Any future claim flow requires a separately designed and audited implementation; the current portal has no claim operation to complete.
 
 The allocation screens show ledger records. Only `Verified` payments count toward confirmed allocations. Pending payments are shown as pending verification; rejected payments do not count. Each accepted record uses the server-calculated amount and the stage-price snapshot stored when it was submitted.
 
@@ -157,6 +300,54 @@ Admin actions are checked in the Worker and recorded in the append-only audit lo
 The first administrator is provisioned with a one-time Worker endpoint; no default credentials are included. D1 already has a configured ID in `../wrangler.json`. Confirm it is the intended database before running remote commands.
 
 ### Worker-enforced administrator TOTP
+
+#### ICO fund-management admin: first enrollment and later login
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Operator
+  actor Admin as Fund-management admin
+  participant Script as Setup-token script
+  participant Firebase as Firebase Auth
+  participant Portal as adm.sphinxfnd.org
+  participant Worker as Cloudflare Worker
+  participant D1 as D1
+  participant Authenticator as Google Authenticator
+
+  Operator->>Script: Create ICO setup token for BOOTSTRAP_ADMIN_EMAIL
+  Script-->>Operator: Raw single-use token + D1 insert command (token hash stored)
+  Operator->>D1: Insert expiring token hash
+  Operator-->>Admin: Deliver raw token out of band
+  Admin->>Firebase: Sign in with verified, active Firebase account
+  Firebase-->>Admin: Firebase ID token
+  Admin->>Portal: Open /login?bootstrap=1 and enter setup token
+  Portal->>Worker: Exchange ID token / begin bootstrap
+  Worker->>Firebase: Verify JWT, provider, email and account status
+  Worker->>D1: Match configured email and consume setup token once
+  Worker-->>Portal: One-time TOTP secret and local enrollment data
+  Portal-->>Authenticator: Admin scans locally generated QR or enters key
+  Admin->>Portal: Enter current six-digit code
+  Portal->>Worker: Confirm TOTP enrollment
+  Worker->>D1: Activate encrypted TOTP secret; save recovery-code hashes and admin role
+  Worker-->>Admin: Show recovery codes once
+
+  Note over Admin,D1: Later sign-in
+  Admin->>Firebase: Verified Firebase sign-in
+  Admin->>Portal: Submit Firebase ID token
+  Portal->>Worker: Exchange token
+  Worker->>Firebase: Verify token and reject revoked/disabled account
+  Worker->>D1: Require active users.role=admin and enrolled TOTP
+  Worker-->>Portal: Short-lived MFA challenge; no admin API session yet
+  Admin->>Portal: Submit current TOTP code
+  Portal->>Worker: POST TOTP challenge response
+  Worker->>D1: Check code is valid and not reused; create hashed 30-minute session
+  Worker-->>Portal: HttpOnly, Secure, SameSite=Strict session + CSRF token
+  Portal->>Worker: Admin API call with cookie and CSRF token
+  Worker->>D1: Recheck admin role, session, origin and CSRF
+```
+
+The setup token is not an administrator password. Only its hash is stored in D1; the token is single-use and expires. Admin APIs remain unavailable until TOTP is confirmed and the Worker issues its session. The blog editor has its own allowlist and separate setup sequence, shown in the [root README](../README.md#blog-administration-firebase-sign-in-worker-totp-and-d1).
 
 ICO admin sign-in requires a verified Firebase email, active Firebase account, matching D1 admin role, and a recent sign-in, followed by Worker TOTP. Blog admin sign-in requires verified Google Firebase sign-in, active Firebase status, its D1 UID allowlist row, and TOTP. The Worker issues a 30-minute server-side session only after TOTP. Admin mutations require same-origin requests and the CSRF token. MFA secrets are encrypted in D1 using the environment-specific `MFA_ENCRYPTION_KEY` Worker secret. Recovery codes are displayed once and stored only as hashes.
 
