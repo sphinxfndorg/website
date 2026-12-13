@@ -125,11 +125,14 @@ async function verifiedPortalIdentity(request, env) {
 
 async function authApi(request, env, url) {
   if (!env.DB) return json({ error: "Portal database is not configured." }, 503);
+  const portal = portalEnvironment(env);
+  const adminHost = portal && url.hostname.toLowerCase() === portal.adminDomain;
   if (request.method !== "GET" && (!sameOrigin(request) || request.headers.get("X-Portal-Request") !== "1")) {
     return json({ error: "Invalid request origin or missing CSRF header." }, 403);
   }
   if (url.pathname === "/api/auth/me" && request.method === "GET") {
     const user = await currentUser(request, env);
+    if (adminHost && user && user.role !== 'admin') return json({ error: 'This hostname is reserved for administrator sign-in.' }, 403);
     if (user?.role === 'admin') {
       const mfa = await currentAdminSession(request, env, 'ico');
       if (!mfa || mfa.subject !== user.id) return json({ error: 'Complete administrator TOTP verification.' }, 401);
@@ -152,6 +155,7 @@ async function authApi(request, env, url) {
     const user = await env.DB.prepare(`SELECT id,email,name,role,investor_id AS investorId,firebase_uid AS firebaseUid,status,disabled
       FROM users WHERE email=? COLLATE NOCASE`).bind(identity.email).first();
     if (!user || user.disabled || !['invited','active'].includes(user.status)) return json({ error: 'This verified email is not invited to the portal.' }, 403);
+    if (adminHost && user.role !== 'admin') return json({ error: 'This hostname is reserved for administrator sign-in.' }, 403);
     if (user.firebaseUid && user.firebaseUid !== identity.uid) return json({ error: 'This email is already bound to another Firebase account.' }, 403);
     const uidOwner = await env.DB.prepare('SELECT id FROM users WHERE firebase_uid=?').bind(identity.uid).first();
     if (uidOwner && uidOwner.id !== user.id) return json({ error: 'This Firebase account is already bound to another portal user.' }, 403);
@@ -302,6 +306,10 @@ async function handleRequest(request, env) {
         const blogResponse = await handleBlogRequest(request, env, url);
         if (blogResponse) return blogResponse;
         const user = await currentUser(request, env);
+        const portal = portalEnvironment(env);
+        if (portal && url.hostname.toLowerCase() === portal.adminDomain && user?.role !== 'admin') {
+          return json({ error: 'This hostname is reserved for administrator sign-in.' }, user ? 403 : 401);
+        }
         if (user?.role === 'admin' && (isAdminApi(url.pathname) || url.pathname === '/api/portal')) {
           const mfa = await currentAdminSession(request, env, 'ico');
           if (!mfa || mfa.subject !== user.id) return json({ error: 'Administrator TOTP verification is required.' }, 401);
@@ -330,6 +338,20 @@ async function handleRequest(request, env) {
     }
 
     const portal = portalEnvironment(env);
+    if (portal && url.hostname.toLowerCase() === portal.adminDomain) {
+      if (url.pathname === '/' || url.pathname === '/index.html') {
+        return Response.redirect(new URL('/login?admin=1', url), 302);
+      }
+      if (url.pathname === '/register' || url.pathname.startsWith('/register/')) {
+        return Response.redirect(new URL('/login?admin=1', url), 302);
+      }
+      if (url.pathname === '/login' && url.searchParams.get('admin') !== '1') {
+        url.searchParams.set('admin', '1');
+        return Response.redirect(url, 302);
+      }
+      url.pathname = '/ico-portal-assets/';
+      return env.ASSETS.fetch(new Request(url, request));
+    }
     if (portal && url.hostname === portal.siteDomain && !url.pathname.startsWith("/ico-portal/")) {
       url.pathname = "/ico-portal-assets/";
       return env.ASSETS.fetch(new Request(url, request));

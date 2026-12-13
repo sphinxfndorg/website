@@ -12,6 +12,7 @@
     "PAYMENTS_ENABLED": "false",
     "APP_ENV": "production",
     "SPIF_SITE_DOMAIN": "spx.sphinxfnd.org",
+    "PORTAL_ADMIN_DOMAIN": "adm.sphinxfnd.org",
     "PORTAL_ORIGIN": "https://spx.sphinxfnd.org",
     "SPHINX_CHAIN_ID": "7331",
     "FIREBASE_PROJECT_ID": "sphinx-fnd",
@@ -38,6 +39,10 @@
     },
     {
       "pattern": "spx.sphinxfnd.org",
+      "custom_domain": true
+    },
+    {
+      "pattern": "adm.sphinxfnd.org",
       "custom_domain": true
     }
   ],
@@ -67,6 +72,7 @@
         "PAYMENTS_ENABLED": "false",
         "APP_ENV": "staging",
         "SPIF_SITE_DOMAIN": "spx-staging.sphinxfnd.org",
+        "PORTAL_ADMIN_DOMAIN": "adm-staging.sphinxfnd.org",
         "PORTAL_ORIGIN": "https://spx-staging.sphinxfnd.org",
         "SPIF_VERIFIER_URL": "https://spif-verifier-staging.sphinxfnd.org/",
         "SPHINX_CHAIN_ID": "7331",
@@ -76,7 +82,8 @@
         "BOOTSTRAP_ADMIN_EMAIL": "foundersphinx@gmail.com"
       },
       "routes": [
-        { "pattern": "spx-staging.sphinxfnd.org", "custom_domain": true }
+        { "pattern": "spx-staging.sphinxfnd.org", "custom_domain": true },
+        { "pattern": "adm-staging.sphinxfnd.org", "custom_domain": true }
       ],
       "d1_databases": [
         {

@@ -89,7 +89,7 @@ let db;
 let env;
 beforeEach(() => {
   db = makeDb();
-  env = { DB: db, BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', SPIF_SITE_DOMAIN: 'spx.sphinxfnd.org', PORTAL_ORIGIN: 'https://spx.sphinxfnd.org' };
+  env = { DB: db, BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', SPIF_SITE_DOMAIN: 'spx.sphinxfnd.org', PORTAL_ORIGIN: 'https://spx.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'adm.sphinxfnd.org' };
   env.FIREBASE_PROJECT_ID = 'sphinx-fnd';
   env.FIREBASE_WEB_API_KEY = 'test-firebase-web-api-key';
   env.BLOG_REQUIRE_MFA = 'false';

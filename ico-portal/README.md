@@ -158,7 +158,7 @@ ICO admin sign-in requires a verified Firebase email, active Firebase account, m
 
 Issue a single-use setup token out of band; never send it through the same channel as the Firebase account. Sign in with the verified admin Firebase account, open `/login?bootstrap=1` for the initial admin or use the enrollment flow for an existing admin, enter the setup token, then enter the one-time secret in Google Authenticator and confirm with a current six-digit code. Enrollment activates only after that code passes. Keep the encryption key in a password manager and separately for production/staging. For a lost phone, follow the audited reset procedure in `RELEASE_RUNBOOK.md`; verify identity out of band, revoke sessions and old credentials, issue a fresh setup token, and require a new enrollment. Never bypass the Worker’s MFA checks or reset based only on email access.
 
-1. Enable Firebase Authentication **Email/Password** and **Google** providers in the `sphinx-fnd` project (Spark plan). Add `spx.sphinxfnd.org`, `spx-staging.sphinxfnd.org`, and `localhost` under Authentication → Settings → Authorized domains. Keep email verification enabled and review Firebase email templates and quota. Do not enable Identity Platform.
+1. Enable Firebase Authentication **Email/Password** and **Google** providers in the `sphinx-fnd` project (Spark plan). Add `spx.sphinxfnd.org`, `adm.sphinxfnd.org`, `spx-staging.sphinxfnd.org`, `adm-staging.sphinxfnd.org`, and `localhost` under Authentication → Settings → Authorized domains. Keep email verification enabled and review Firebase email templates and quota. Do not enable Identity Platform.
 2. Install dependencies and build the portal:
 
    ```sh

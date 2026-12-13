@@ -30,10 +30,13 @@ import { portalRequest } from './services/portalApi';
 import { AccountLinkPage } from './pages/auth/AccountLinkPage';
 import { getSafeReturnPath } from './utils/portalLinks';
 
+const ADMIN_HOSTS = new Set(['adm.sphinxfnd.org', 'adm-staging.sphinxfnd.org']);
+
 function PortalRouter() {
   const session = useSpxStore((s) => s.session);
   const authenticateUser = useSpxStore((s) => s.authenticateUser);
   const location = useLocation();
+  const adminHost = ADMIN_HOSTS.has(window.location.hostname.toLowerCase());
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
@@ -59,12 +62,14 @@ function PortalRouter() {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<AccountLinkPage />} />
+        <Route path="/register" element={adminHost ? <Navigate to="/login?admin=1" replace /> : <AccountLinkPage />} />
         <Route path="/invite/:token" element={<Navigate to="/register" replace />} />
         <Route path="/reset-password/:token" element={<Navigate to="/login?reset=1" replace />} />
         <Route
           path="*"
-          element={<Navigate to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />}
+          element={<Navigate to={adminHost
+            ? `/login?admin=1&redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`
+            : `/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />}
         />
       </Routes>
     );
