@@ -1,9 +1,10 @@
-import { CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { StatusBadge } from '../../components/badges/StatusBadge';
 import { CopyButton } from '../../components/common/CopyButton';
 import { useSpxStore } from '../../store/useSpxStore';
 import { BlockchainNetwork } from '../../types/spx';
+import { sendFirebasePasswordReset } from '../../services/firebase';
 
 const NETWORKS: BlockchainNetwork[] = [
   'Ethereum (ERC-20)',
@@ -36,12 +37,6 @@ export function AccountSettingsPage() {
   );
   const [twoFactorEnabled] = useState(false);
   const [notifications, setNotifications] = useState(investor.notifications);
-  const changePassword = useSpxStore((s) => s.changePassword);
-
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-
   const [profileSaved, setProfileSaved] = useState('');
   const [securityMessage, setSecurityMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -72,24 +67,14 @@ export function AccountSettingsPage() {
     window.setTimeout(() => setProfileSaved(''), 3000);
   };
 
-  const handlePasswordChange = async (e: FormEvent) => {
-    e.preventDefault();
+  const handlePasswordReset = async () => {
     setSecurityMessage(null);
-    if (!currentPassword || newPassword.length < 15) {
-      setSecurityMessage({
-        type: 'err',
-        text: 'Enter your current password and a new password of at least 15 characters.',
-      });
-      return;
+    try {
+      await sendFirebasePasswordReset(session.adminEmail || investor.email);
+      setSecurityMessage({ type: 'ok', text: 'Firebase sent a password reset email if this address has a password sign-in method.' });
+    } catch (error) {
+      setSecurityMessage({ type: 'err', text: error instanceof Error ? error.message : 'Unable to request a password reset.' });
     }
-    if (newPassword !== confirmPassword) {
-      setSecurityMessage({ type: 'err', text: 'New password confirmation does not match.' });
-      return;
-    }
-    const result = await changePassword(currentPassword, newPassword);
-    if (!result.ok) { setSecurityMessage({ type: 'err', text: result.error || 'Unable to change password.' }); return; }
-    setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
-    setSecurityMessage({ type: 'ok', text: 'Password updated. All active sessions were revoked; sign in again.' });
   };
 
   const handleIssueSpifChallenge = async () => {
@@ -322,53 +307,12 @@ export function AccountSettingsPage() {
             <ShieldCheck className="w-4 h-4 text-blue-400" />
             <div>
               <h3 className="text-sm font-semibold text-white">Account Security</h3>
-              <p className="text-xs text-slate-400">
-                Password changes are verified by the server and revoke all active sessions.
-              </p>
+              <p className="text-xs text-slate-400">Firebase Authentication manages your password and reset process.</p>
             </div>
           </div>
         </div>
 
-        <form onSubmit={handlePasswordChange} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="space-y-1.5">
-              <label htmlFor="pw-curr" className="block text-xs font-medium text-slate-300">
-                Current Password
-              </label>
-              <input
-                id="pw-curr"
-                type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-slate-950 border border-slate-800 text-white"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="pw-new" className="block text-xs font-medium text-slate-300">
-                New Password
-              </label>
-              <input
-                id="pw-new"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-slate-950 border border-slate-800 text-white"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="pw-conf" className="block text-xs font-medium text-slate-300">
-                Confirm New Password
-              </label>
-              <input
-                id="pw-conf"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-slate-950 border border-slate-800 text-white"
-              />
-            </div>
-          </div>
-
+        <div className="space-y-4">
           {securityMessage && (
             <div
               className={`text-xs px-3 py-2 rounded-lg border ${
@@ -381,16 +325,8 @@ export function AccountSettingsPage() {
             </div>
           )}
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-white transition-colors"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Update Password</span>
-            </button>
-          </div>
-        </form>
+          <div className="flex justify-end"><button type="button" onClick={() => void handlePasswordReset()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-white">Send Firebase password reset email</button></div>
+        </div>
       </section>
     </div>
   );

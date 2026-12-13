@@ -65,6 +65,9 @@ export function AdminBlogPage() {
     authError,
     signInWithGoogle,
     signOutUser,
+    completeTotp,
+    beginTotpEnrollment,
+    activateTotpEnrollment,
   } = useFirebaseAuth();
 
   const [tab, setTab] = useState<WorkspaceTab>('articles');
@@ -92,6 +95,11 @@ export function AdminBlogPage() {
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [addingAdmin, setAddingAdmin] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
+  const [setupTokenInput, setSetupTokenInput] = useState('');
+  const [setupInfo, setSetupInfo] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [mfaFeedback, setMfaFeedback] = useState('');
 
   const loadPosts = useCallback(async () => {
     setPostsLoading(true);
@@ -385,7 +393,7 @@ export function AdminBlogPage() {
                 <Link to="/blog" className="hover:text-[var(--accent-cyan)]">
                   Return to Public Blog
                 </Link>
-                <span>Protected by Cloudflare Access, Firebase Auth, and Worker role checks</span>
+                <span>Protected by Google sign-in, recent authentication, and a D1 admin allowlist</span>
               </div>
             </div>
           </div>
@@ -413,11 +421,34 @@ export function AdminBlogPage() {
                   Administrator Access Restricted
                 </h1>
                 <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                  Your signed-in account ({user.email}) is not registered as a Sphinx Blog
-                  administrator. Ask the primary administrator ({BOOTSTRAPPED_ADMIN_EMAIL}) to add
-                  your Firebase UID below, or switch accounts.
+                  {authError
+                    ? authError
+                    : <>Your signed-in account ({user.email}) is not registered as a Sphinx Blog administrator. Ask the primary administrator ({BOOTSTRAPPED_ADMIN_EMAIL}) to add your Firebase UID below, or switch accounts.</>}
                 </p>
               </div>
+
+              {authError?.includes('Complete administrator TOTP verification') && (
+                <div className="space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+                  <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { await completeTotp(totpCode.trim()); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'TOTP verification failed.'); } }} className="space-y-3">
+                    <label className="block text-sm text-[var(--text-secondary)]">Google Authenticator code or unused recovery code<input required value={totpCode} onChange={(event) => setTotpCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" className="mt-2 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 font-mono tracking-widest text-[var(--text-primary)]" /></label>
+                    <button className="rounded bg-[var(--accent-cyan)] px-4 py-2 font-semibold text-slate-950">Verify TOTP</button>
+                  </form>
+                  {!setupInfo ? <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { setSetupInfo(await beginTotpEnrollment(setupTokenInput.trim())); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'Unable to start TOTP enrollment.'); } }} className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+                    <label className="block text-sm text-[var(--text-secondary)]">First-time enrollment setup token<input required value={setupTokenInput} onChange={(event) => setSetupTokenInput(event.target.value)} autoComplete="off" className="mt-2 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 font-mono text-[var(--text-primary)]" /></label>
+                    <button className="rounded border border-[var(--border-strong)] px-4 py-2 text-[var(--text-primary)]">Begin authenticator setup</button>
+                  </form> : <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+                    <p className="text-sm text-[var(--text-secondary)]">Add this key to Google Authenticator, then enter the first code to activate it. The key is shown only during this setup.</p>
+                    <code className="block break-all rounded bg-black/30 p-3 font-mono text-sm text-[var(--accent-cyan)]">{setupInfo.secret}</code>
+                    <a href={setupInfo.otpauthUrl} className="break-all text-xs underline">Authenticator setup URI</a>
+                    <form onSubmit={async (event) => { event.preventDefault(); setMfaFeedback(''); try { setRecoveryCodes(await activateTotpEnrollment(totpCode.trim())); setSetupInfo(null); setMfaFeedback('Authenticator activated. Save each recovery code now; they are shown once.'); } catch (error) { setMfaFeedback(error instanceof Error ? error.message : 'Unable to activate the authenticator.'); } }} className="space-y-3">
+                      <label className="block text-sm text-[var(--text-secondary)]">First authenticator code<input required value={totpCode} onChange={(event) => setTotpCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" className="mt-2 w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 font-mono tracking-widest text-[var(--text-primary)]" /></label>
+                      <button className="rounded bg-[var(--accent-cyan)] px-4 py-2 font-semibold text-slate-950">Activate authenticator</button>
+                    </form>
+                  </div>}
+                  {mfaFeedback && <p role="status" className="text-sm text-[var(--accent-cyan)]">{mfaFeedback}</p>}
+                  {recoveryCodes.length > 0 && <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3"><p className="mb-2 text-sm font-semibold text-amber-300">Save these one-time recovery codes now.</p><code className="block break-all font-mono text-xs text-[var(--text-primary)]">{recoveryCodes.join(' · ')}</code></div>}
+                </div>
+              )}
 
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 space-y-2">
                 <p className="font-mono text-xs text-[var(--text-muted)]">Your Firebase UID</p>

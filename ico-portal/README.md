@@ -19,23 +19,25 @@ The Worker also serves the existing website's static files from the repository r
 
 ## Investor account lifecycle
 
-### 1. An administrator invites an investor
+### 1. An administrator adds an invited email
 
-There is no public signup and no automatic email delivery. An administrator creates an investor record in **Investor Management**, then creates a one-time invitation. The administrator copies the link and sends it to the intended investor through an approved private channel. The link contains a secret token; treat it like a password and do not post it publicly.
-
-The invite token is random, stored in D1 only as a SHA-256 hash, expires after 24 hours, and can be used once. The raw token is shown to the administrator when the invitation is created; the portal cannot retrieve it later.
+A portal administrator uses **Investor Management → Invite Investor**. The Worker creates the investor and an `invited` D1 `users` row. It returns a registration URL containing the email address, not a secret or bearer token. The administrator shares it manually. There is no public way to gain portal access: a Firebase account must use the exact verified email present in D1.
 
 ### 2. The investor registers and signs in
 
-The investor can open the invitation link directly, or visit `https://spx.sphinxfnd.org/register` and paste the full invitation link or token. They choose and confirm a password of at least 15 characters. Registration consumes the invitation; it does not automatically sign the investor in. After seeing the success message, the investor signs in at `https://spx.sphinxfnd.org/login` with the invited email address and chosen password.
+At `https://spx.sphinxfnd.org/register`, the investor creates a Firebase email/password account and confirms the verification email Firebase sends. They can also use Google sign-in from the login page. For Google, Firebase must report `email_verified=true`. Spark plan email/password and Google sign-in are used; do not enable Identity Platform or paid authentication features.
 
-An administrator-issued password-reset link follows the same one-time, 24-hour process. It is sent manually; there is no self-service email reset. Completing a reset revokes the user's existing sessions.
+The browser sends the Firebase ID token to `POST /api/auth/session`. The Worker validates its RS256 signature, key ID, issuer, audience, expiry, issued-at time, verified-email claim, and supported sign-in provider; then it asks Firebase Auth whether the account is disabled or the token was revoked. The Worker looks up the normalized verified email in D1. If there is no active invited/active investor row, access is denied. On the first successful login, D1 binds that row to the token's Firebase UID using a conditional update and a unique index. Later logins must use that same UID. Admin authority also comes only from the D1 role.
+
+After those checks, the Worker creates a random 30-minute session. D1 stores only its SHA-256 hash; the browser receives the opaque token in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie. The Firebase ID token is never used as the portal session. Admins receive an MFA challenge instead of a regular session and must complete the existing Worker-verified TOTP step before any admin API is available. Logout removes the D1 session and signs out of Firebase in the browser.
+
+Firebase Auth can contain accounts that are not invited. Such accounts cannot read portal data or get a Worker session. Firebase account creation is deliberately not treated as an invite or a role grant.
 
 ### SPIF address linking and ownership proof
 
 An investor must create a real SPHINCS+ key pair in USI before purchasing. They paste the public SPIF address shown by USI in **Account Settings** and request an ownership challenge. The Worker canonicalizes the SPIF address, enforces one address per investor and one investor per address, stores the address as `unverified`, and issues a random challenge that expires in 15 minutes. Issuing another challenge invalidates previous outstanding challenges. The signed text uses the exact canonical line order `SPHINX:SPIF-OWNERSHIP:V1`, `site`, `chain_id`, `investor_id`, `spif_address`, `challenge_id`, `nonce`, `expires_at`; USI must reject missing, repeated, reordered, unknown, or non-canonical fields. The default chain ID is Sphinx mainnet `7331`, configured server-side. The private key is never requested or sent to the portal.
 
-The portal intentionally does not mark an address verified by format checks or by accepting a public key/signature from the browser. Verification requires `SPIF_VERIFIER_URL` and the secret `SPIF_VERIFIER_TOKEN`. `SPIF_VERIFIER` alone would be a Cloudflare Worker service-binding object; that does not directly bind to a standalone Go process, so the portal calls a fixed HTTPS URL. Run the verifier behind Cloudflare Tunnel or equivalent network controls, and require the random bearer token at the verifier too. The Worker sends `Authorization: Bearer …` to `POST /v1/verify-ownership`; missing URL/token, non-HTTPS URL, non-2xx replies, and network errors all fail closed and leave the address `unverified`. The current Worker caller does not send Cloudflare Access service-token headers.
+The portal intentionally does not mark an address verified by format checks or by accepting a public key/signature from the browser. Verification requires `SPIF_VERIFIER_URL` and the secret `SPIF_VERIFIER_TOKEN`. `SPIF_VERIFIER` alone would be a Cloudflare Worker service-binding object; that does not directly bind to a standalone Go process, so the portal calls a fixed HTTPS URL. Run the verifier behind a private network tunnel or equivalent network controls, and require the random bearer token at the verifier too. The Worker sends `Authorization: Bearer …` to `POST /v1/verify-ownership`; missing URL/token, non-HTTPS URL, non-2xx replies, and network errors all fail closed and leave the address `unverified`.
 
 The verifier receives the exact stored challenge, base64 signature, base64 public key, and expected address. It returns `{ "valid": true, "address": "<derived canonical SPIF address>" }` only after deriving the address from that key and cryptographically verifying the signature over the exact challenge bytes. It rejects missing or invalid authentication before parsing or processing the body, caps request/body field sizes, and avoids detailed crypto errors in unauthenticated responses. A completed invalid proof consumes that challenge. If the authenticated verifier is unavailable, the portal challenge remains retryable until expiry and the address stays unverified.
 
@@ -49,27 +51,17 @@ An administrator generates sale-phase links from **Sale Stage Management**. Each
 
 For a link addressed to a particular investor, an administrator opens **Investor Management**, selects the link icon on that investor's row, chooses a phase, and copies the generated URL. It includes the investor record ID as a page-personalization hint, not as a credential. The investor must still sign in, and the Worker determines the account and data access from the authenticated session. If a different investor signs in, the page asks them to switch accounts. Server-side ownership checks remain in effect for every API request.
 
-These phase links are different from account invitation links: an invitation is a secret, one-time registration token that expires after 24 hours, while a phase link is an ordinary shareable URL. To create a new investor account, first use **Invite Investor** and send that one-time invitation privately; then send the appropriate phase link separately if needed. Phase URLs use the configured portal origin and the `stage` query parameter, for example `https://spx.sphinxfnd.org/buy-spx?stage=private`. An investor-specific URL also includes `investorId`.
+These phase links are different from registration links: a registration link carries no secret and does not grant access. To create a new investor account, first use **Invite Investor** and share the email-specific registration URL privately; then send the appropriate phase link separately if needed. Phase URLs use the configured portal origin and the `stage` query parameter, for example `https://spx.sphinxfnd.org/buy-spx?stage=private`. An investor-specific URL also includes `investorId`.
 
 ### What login reads and writes in D1
 
-Login is handled by the Cloudflare Worker, not Firebase. The browser sends the email and password to `POST /api/auth/login` over the same origin. The Worker reads the matching active account from `users`, checks its PBKDF2-HMAC-SHA-256 password hash, and checks the source IP's rate-limit record. Failed attempts do not create an email/account lock; the source IP is throttled after 20 failures for at most 15 minutes, so attempts from another network do not lock the real admin out. The password is not stored. On success the Worker clears that source IP's rate-limit record, removes that user's previous sessions and expired session rows, creates a cryptographically random session token, and stores only the token's SHA-256 hash in `sessions` with the user ID and expiry. Admin login also requires a valid Cloudflare Access JWT; open `/admin` first and complete Access MFA before signing in.
+The Worker issues and checks portal sessions; Firebase Authentication owns credential verification and password reset. `POST /api/auth/session` accepts a bearer Firebase ID token only for the exchange, validates the token and active Firebase account status, requires a verified email, then checks the D1 invite or admin row and role. A first successful login binds `users.firebase_uid`; the unique index prevents one Firebase UID from binding to multiple accounts and the conditional update prevents replacing an existing UID. The token is not stored in D1.
 
-The raw session token is returned only as an eight-hour `HttpOnly`, `Secure`, `SameSite=Strict` cookie. On page load, the browser sends that cookie to `GET /api/auth/me`. The Worker hashes the presented token, joins `sessions` to `users`, and returns a minimal identity/role record only if the session has not expired and the account is active. It then loads `/api/portal`: administrators receive administrative portal data, while investors receive only their own investor record, investments, and notifications plus shared sale-stage and portal configuration data. The UI keeps that response in memory; investor and administrator records are not persisted in browser local storage.
+Investor sessions last 30 minutes, use an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, and store only the token hash in `sessions`. Admins must complete Worker TOTP and use the corresponding 30-minute D1 session and CSRF token. On load, the portal requests `/api/auth/me` and `/api/portal`; the Worker scopes investor results to the authenticated investor record. Login state and portal records remain in memory rather than browser local storage.
 
-Logout sends `POST /api/auth/logout`. The Worker hashes the cookie token, deletes the matching `sessions` row from D1, and expires the browser cookie. The portal also clears its in-memory user and data state. Logout does not delete the user's account, investment ledger, audit history, or notifications. If a session cookie is missing, the Worker still returns success and clears the cookie; expired sessions are rejected and cleaned up on a later successful login.
-
-The D1 tables and their purposes are listed in [What is stored in D1](#what-is-stored-in-d1). Firebase is not used for this portal login; Firebase Authentication and Firestore are used separately for the public site's blog CMS.
+Email/password reset is sent by Firebase Auth from the login screen or Account Settings. The Worker has no password change/reset endpoint and no password hash. Firebase's basic email/password and Google providers work on Spark; Firebase Authentication's basic features are used without Identity Platform. Firebase email delivery quotas and account limits still apply. Never turn off email verification or expose Firebase admin credentials in the browser.
 
 New investor records begin with **Pending KYC**. An administrator must complete the project's identity checks and change the account to **Verified** before the investor can submit a payment. An unverified account can sign in, but payment submission is rejected by the Worker.
-
-### Password reset and password change
-
-There is no self-service email reset. An administrator issues a one-time reset link from Investor Management and sends it manually. The investor chooses a new password using the reset page. Reset tokens expire after 24 hours, are stored only as hashes, and are single-use. Completing a reset revokes all of that user's existing sessions.
-
-An authenticated user can also change their password from Account Settings by supplying the current password. That change also revokes all active sessions, so the user signs in again afterward.
-
-Passwords must contain at least 15 characters. They are hashed with PBKDF2-HMAC-SHA-256, a unique random 128-bit salt, and 600,000 iterations. Login, invite, and reset operations are rate-limited. Cloudflare Workers Free has a 10 ms CPU limit per request; use Workers Paid and measure the password KDF in the deployed environment before onboarding accounts. Local Node timings do not establish Worker CPU use. See [OWASP's Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/), and [Workers Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/).
 
 ## Buying SPX: investor payment flow
 
@@ -124,14 +116,13 @@ Until an official claim feature and announcement exist, do not send funds to a c
 
 ## What is stored in D1
 
-The schema is defined in [`../migrations/0001_portal_auth.sql`](../migrations/0001_portal_auth.sql) and [`../migrations/0002_spif_identity.sql`](../migrations/0002_spif_identity.sql). The configured database is `sphinx-ico-portal`; its ID is in the root `wrangler.json`.
+The schema is defined by [`../migrations/0001_portal_auth.sql`](../migrations/0001_portal_auth.sql) through [`../migrations/0005_firebase_portal_auth.sql`](../migrations/0005_firebase_portal_auth.sql). The configured database is `sphinx-ico-portal`; its ID is in the root `wrangler.json`.
 
 | Table | What it stores |
 | --- | --- |
-| `users` | Login email, display name, role, investor link, password hash, account state, and creation time. |
+| `users` | Verified login email, Firebase UID binding, display name, D1 role, investor link, account state, and creation time. No password hash is stored. |
 | `sessions` | Hash of each session token, user ID, creation time, and expiry. The raw cookie token is not stored. |
-| `login_attempts` | Hashed rate-limit keys, failure counts, time window, and lock expiry. |
-| `token_links` | Hashed invite/reset tokens, purpose, user, expiry, creator, and single-use timestamp. |
+| `login_attempts` | Hashed keys and windows used by Worker operations such as invite creation and SPIF actions. Firebase handles password sign-in protections. |
 | `admin_bootstrap_guard` | One-time guard that prevents bootstrapping a second initial administrator. |
 | `investors` | Investor identity, wallet preferences, optional SPIF address plus `unverified`/`verified` ownership status, account/KYC state, investor type, and notification preferences. |
 | `spif_link_challenges` | Exact challenge text, investor/address binding, expiry, and one-use timestamp. The private key is never stored. The investor table stores the address and `unverified`/`verified` status. |
@@ -142,13 +133,13 @@ The schema is defined in [`../migrations/0001_portal_auth.sql`](../migrations/00
 | `support_tickets` | Investor support messages, topic, status, and creation time. |
 | `notifications` | Investor/admin portal notifications and read timestamps. |
 
-Passwords, sessions, and one-time links are not stored as plaintext credentials. Payment records contain investor-submitted transaction references and personal account details, so restrict D1 access to authorized operators and protect backups and exports.
+Firebase password credentials are stored and managed by Firebase Auth, not D1. D1 stores Firebase UID bindings and only hashes of Worker session/setup tokens. Payment records contain investor-submitted transaction references and personal account details, so restrict D1 access to authorized operators and protect backups and exports.
 
 ## What administrators can do
 
 Administrators can:
 
-- Create investor records and one-time invites, issue reset links, edit investor details, and suspend or reinstate investor access.
+- Create D1 email allowlist invites, edit investor details, and suspend or reinstate investor access. Users request password reset through Firebase; admins do not issue password links.
 - Configure sale stages, dates, prices, investment limits, and allocation caps.
 - Configure receiving and token-contract addresses for supported networks.
 - Keep real payment submissions off, or explicitly enable the server-side gate after the required testing and review.
@@ -161,66 +152,26 @@ Admin actions are checked in the Worker and recorded in the append-only audit lo
 
 The first administrator is provisioned with a one-time Worker endpoint; no default credentials are included. D1 already has a configured ID in `../wrangler.json`. Confirm it is the intended database before running remote commands.
 
-### Cloudflare Access and administrator MFA
+### Worker-enforced administrator TOTP
 
-The Worker fails closed for admin pages and APIs until Access is configured. Create three **Self-hosted** applications in **Cloudflare One → Access controls → Applications**. Use the existing `spx.sphinxfnd.org` hostname and the exact paths below. For each app, add an Allow policy restricted to the administrator's identity or admin IdP group, and require MFA. Cloudflare Access supports independent MFA (TOTP/security key) or an identity-provider MFA requirement.
+ICO admin sign-in requires a verified Firebase email, active Firebase account, matching D1 admin role, and a recent sign-in, followed by Worker TOTP. Blog admin sign-in requires verified Google Firebase sign-in, active Firebase status, its D1 UID allowlist row, and TOTP. The Worker issues a 30-minute server-side session only after TOTP. Admin mutations require same-origin requests and the CSRF token. MFA secrets are encrypted in D1 using the environment-specific `MFA_ENCRYPTION_KEY` Worker secret. Recovery codes are displayed once and stored only as hashes.
 
-| Protected path | Worker variable | Value |
-| --- | --- | --- |
-| `/admin*` | `ACCESS_AUD` | The app's Audience (AUD) tag |
-| `/api/admin*` | `ACCESS_API_AUD` | The app's Audience (AUD) tag |
-| `/api/auth/bootstrap-admin` | `ACCESS_BOOTSTRAP_AUD` | The app's Audience (AUD) tag |
+Issue a single-use setup token out of band; never send it through the same channel as the Firebase account. Sign in with the verified admin Firebase account, open `/login?bootstrap=1` for the initial admin or use the enrollment flow for an existing admin, enter the setup token, then enter the one-time secret in Google Authenticator and confirm with a current six-digit code. Enrollment activates only after that code passes. Keep the encryption key in a password manager and separately for production/staging. For a lost phone, follow the audited reset procedure in `RELEASE_RUNBOOK.md`; verify identity out of band, revoke sessions and old credentials, issue a fresh setup token, and require a new enrollment. Never bypass the Worker’s MFA checks or reset based only on email access.
 
-Set `ACCESS_ISSUER` to the exact team issuer, such as `https://<team-name>.cloudflareaccess.com`. In **Workers & Pages → website → Settings → Variables and Secrets**, set all four values for the production Worker and any staging Worker. These are configuration values, not credentials; do not put the bootstrap token in these variables. The Worker fetches the Access signing keys from the fixed issuer's `/cdn-cgi/access/certs` endpoint and validates signature, issuer, audience, expiry, and not-before. It also requires the portal account's `admin` role. Admin APIs that return shared portal data (such as `/api/portal`) validate the Access UI token as well. If an admin reset link is ever issued, its redemption also requires the API Access app.
-
-Keep the admin paths out of any **public path** overrides or Bypass policies. Requests to admin pages and routes on `workers.dev`, preview, or any noncanonical host are rejected even if they carry a copied Access token. Investors continue to use the public portal paths without Cloudflare accounts.
-
-1. Install dependencies and build the portal:
+1. Enable Firebase Authentication **Email/Password** and **Google** providers in the `sphinx-fnd` project (Spark plan). Add `spx.sphinxfnd.org`, `spx-staging.sphinxfnd.org`, and `localhost` under Authentication → Settings → Authorized domains. Keep email verification enabled and review Firebase email templates and quota. Do not enable Identity Platform.
+2. Install dependencies and build the portal:
 
    ```sh
-   cd ico-portal
-   bun install --frozen-lockfile
-   bun run lint
-   bun run build
-   cd ..
+   npm ci --prefix ico-portal
+   npm run lint --prefix ico-portal
+   npm run build --prefix ico-portal
    ```
 
-2. Configure the bootstrap email and a high-entropy bootstrap token as Worker secrets. Do not put secrets in the repository or frontend bundle:
-
-   ```sh
-   npx wrangler secret put BOOTSTRAP_ADMIN_EMAIL
-   npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN
-   ```
-
-   Configure the four Access variables above in the Worker dashboard before provisioning the admin.
-
-3. Apply the schema to the remote D1 database, then deploy the existing Worker:
-
-   ```sh
-   npx wrangler d1 migrations apply sphinx-ico-portal --remote
-   npx wrangler deploy
-   ```
-
-   Wrangler's `custom_domain: true` entries in `../wrangler.json` attach the Worker to its existing custom domains and provision `spx.sphinxfnd.org` DNS and TLS during deployment. `PORTAL_ORIGIN` is set to `https://spx.sphinxfnd.org` for invite and reset links.
-
-4. Open `https://spx.sphinxfnd.org/admin` and complete Access MFA. From that authenticated browser session, run this in the browser console, replacing the prompt values when asked. The endpoint has its own Access application and still checks the one-time bootstrap secret. The token is entered into a prompt rather than a URL or saved storage; close the tab when finished. After successful bootstrap, delete the bootstrap token secret:
-
-   ```js
-   const bootstrapToken = prompt('One-time ADMIN_BOOTSTRAP_TOKEN');
-   const adminPassword = prompt('Unique admin password (15+ characters)');
-   const response = await fetch('/api/auth/bootstrap-admin', {
-     method: 'POST',
-     headers: { Authorization: `Bearer ${bootstrapToken}`, 'Content-Type': 'application/json' },
-     body: JSON.stringify({ password: adminPassword }),
-   });
-   console.log(response.status, await response.json());
-   ```
-
-   ```sh
-   npx wrangler secret delete ADMIN_BOOTSTRAP_TOKEN
-   ```
-
-5. Sign in with the portal admin password, create an investor invite, and verify the invite, login, reset, and role-access flows in staging. Keep real payments disabled until staging tests and legal review are complete.
+3. Set only the active Worker secrets: `MFA_ENCRYPTION_KEY` and, when the external verifier is configured, `SPIF_VERIFIER_TOKEN`. Firebase project ID and web API key are public Firebase configuration; `BOOTSTRAP_ADMIN_EMAIL` is a Worker variable. Worker password hashing and password-link flows have been removed.
+4. Apply all pending migrations, including `0005_firebase_portal_auth.sql`, then deploy only through the approved release runbook. The migration adds `firebase_uid`, creates a unique UID index, drops `password_hash`, and removes the old token-link table. Confirm a backup exists before applying it to an existing D1 database.
+5. For first admin provisioning, create a short-lived D1 setup token bound to the configured bootstrap email with `node scripts/create-admin-mfa-setup-token.mjs ico <bootstrap-email> production`. Sign in to Firebase using that exact verified email, open `https://spx.sphinxfnd.org/login?bootstrap=1`, enter the setup token, configure Google Authenticator, and enter its first code. Save the one-time recovery codes. The Worker creates the D1 admin row with the Firebase UID and does not accept an admin password. For an existing admin recovery, an operator must independently verify identity, revoke old MFA sessions/credentials, issue a setup token bound to the D1 user ID, and the admin signs in before starting enrollment.
+6. For staging, use the separate staging D1 database and `node scripts/create-admin-mfa-setup-token.mjs ico <bootstrap-email> staging`. Never reuse production setup tokens or MFA encryption keys.
+7. Test email/password login, Google login, email verification rejection, D1 invite denial, first UID binding and UID mismatch, admin TOTP, logout, account disable/revocation rejection, and the payment gate in staging. `PAYMENTS_ENABLED` remains `false` in this repository.
 
 These commands are instructions only; running the remote migration or deployment changes Cloudflare resources.
 
@@ -232,15 +183,15 @@ The Worker tests use Node 22 or later and an in-memory SQLite-backed D1 test dou
 node --test worker/portal.test.mjs
 ```
 
-The security coverage includes wrong passwords, Access JWT signature/issuer/audience/expiry checks, preview-host rejection, resistance to account lockout from another IP, expired and reused invitation/reset tokens, password-reset session revocation, investor denial on admin endpoints, investor data scoping, duplicate transaction hashes, append-only audit behavior, and the SPX subdomain's SPA routes.
+The security coverage includes removed legacy password endpoints, Firebase signature/issuer/audience/expiry/provider/email-verification checks, disabled/revoked account rejection, D1 email allowlist and UID binding/mismatch cases, wrong and reused TOTP codes, recovery-code/session expiry, investor denial on admin endpoints, investor data scoping, duplicate transaction hashes, append-only audit behavior, and the SPX subdomain SPA routes. Admin enrollment currently displays the manual TOTP key and URI; verify the enrollment experience in staging before production use.
 
 Portal type-check and build:
 
 ```sh
 cd ico-portal
-bun install --frozen-lockfile
-bun run lint
-bun run build
+npm ci
+npm run lint
+npm run build
 ```
 
 Local tests do not verify Cloudflare production bindings, deployed CPU usage, block-explorer decisions, legal readiness, or live payment behavior. Do not describe the portal as production-ready until those items have been tested in a controlled staging environment.

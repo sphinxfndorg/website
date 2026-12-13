@@ -11,8 +11,6 @@ function run(command, args, cwd) {
 }
 
 for (const app of ['main', 'ico-portal']) {
-  run('bun', ['install', '--frozen-lockfile'], path.join(root, app));
+  run('npm', ['ci', '--no-audit', '--no-fund'], path.join(root, app));
 }
-
-run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], root);
 run('npm', ['run', 'build'], root);

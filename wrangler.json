@@ -15,7 +15,9 @@
     "PORTAL_ORIGIN": "https://spx.sphinxfnd.org",
     "SPHINX_CHAIN_ID": "7331",
     "FIREBASE_PROJECT_ID": "sphinx-fnd",
-    "BLOG_ADMIN_EMAIL": "foundersphinx@gmail.com"
+    "FIREBASE_WEB_API_KEY": "AIzaSyCAaMDLQ0WsSPew6UWHo3KSS4yG8mvf3ls",
+    "BLOG_ADMIN_EMAIL": "foundersphinx@gmail.com",
+    "BOOTSTRAP_ADMIN_EMAIL": "foundersphinx@gmail.com"
   },
   "routes": [
     {
@@ -67,10 +69,11 @@
         "SPIF_SITE_DOMAIN": "spx-staging.sphinxfnd.org",
         "PORTAL_ORIGIN": "https://spx-staging.sphinxfnd.org",
         "SPIF_VERIFIER_URL": "https://spif-verifier-staging.sphinxfnd.org/",
-        "ADMIN_ACCESS_HOSTS": "spx-staging.sphinxfnd.org",
         "SPHINX_CHAIN_ID": "7331",
         "FIREBASE_PROJECT_ID": "sphinx-fnd",
-        "BLOG_ADMIN_EMAIL": "foundersphinx@gmail.com"
+        "FIREBASE_WEB_API_KEY": "AIzaSyCAaMDLQ0WsSPew6UWHo3KSS4yG8mvf3ls",
+        "BLOG_ADMIN_EMAIL": "foundersphinx@gmail.com",
+        "BOOTSTRAP_ADMIN_EMAIL": "foundersphinx@gmail.com"
       },
       "routes": [
         { "pattern": "spx-staging.sphinxfnd.org", "custom_domain": true }
@@ -79,6 +82,7 @@
         {
           "binding": "DB",
           "database_name": "sphinx-ico-portal-staging",
+          "database_id": "7f8f3f0d-72c7-4152-b71b-219fbe4576d0",
           "migrations_dir": "migrations"
         }
       ],

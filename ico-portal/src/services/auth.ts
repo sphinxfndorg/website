@@ -1,5 +1,6 @@
 import type { UserRole } from '../types/spx';
 import { portalRequest } from './portalApi';
+import { firebaseSignOut } from './firebase';
 
 export interface PortalUser {
   id: string;
@@ -10,15 +11,21 @@ export interface PortalUser {
 }
 
 export const portalAuth = {
-  login: (email: string, password: string) =>
-    portalRequest<{ user: PortalUser }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    }),
+  establish: (idToken: string) => portalRequest<{ user: PortalUser; mfaRequired?: boolean }>('/api/auth/session', {
+    method: 'POST', headers: { Authorization: `Bearer ${idToken}` }, body: JSON.stringify({}),
+  }),
+  bootstrapAdmin: (idToken: string, setupToken: string) => portalRequest<{ secret: string; otpauthUrl: string; expiresIn: number }>('/api/auth/bootstrap-admin', {
+    method: 'POST', headers: { Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ setupToken }),
+  }),
+  startAdminEnrollment: (idToken: string, setupToken: string) => portalRequest<{ secret: string; otpauthUrl: string; expiresIn: number }>('/api/auth/admin/mfa/enroll/start', {
+    method: 'POST', headers: { Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ setupToken }),
+  }),
+  activateAdminEnrollment: (code: string) => portalRequest<{ ok: true; recoveryCodes: string[] }>('/api/auth/admin/mfa/enroll/activate', {
+    method: 'POST', body: JSON.stringify({ code }),
+  }),
+  completeAdminMfa: (code: string) => portalRequest<{ ok: true; csrfToken: string }>('/api/auth/admin/mfa/verify', {
+    method: 'POST', body: JSON.stringify({ code }),
+  }),
   current: () => portalRequest<{ user: PortalUser }>('/api/auth/me'),
-  logout: () => portalRequest<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
-  acceptLink: (path: '/api/auth/invites/accept' | '/api/auth/password-reset/accept', token: string, password: string) =>
-    portalRequest<{ ok: true; user: PortalUser }>(path, { method: 'POST', body: JSON.stringify({ token, password }) }),
-  changePassword: (currentPassword: string, newPassword: string) =>
-    portalRequest<{ ok: true }>('/api/auth/password/change', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+  logout: async () => { const result = await portalRequest<{ ok: true }>('/api/auth/logout', { method: 'POST' }); await firebaseSignOut(); return result; },
 };

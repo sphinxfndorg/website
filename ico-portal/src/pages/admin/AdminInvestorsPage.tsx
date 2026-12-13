@@ -1,4 +1,4 @@
-import { Ban, CheckCircle2, Copy, Download, Edit3, Eye, KeyRound, Link2, Search, UserPlus } from 'lucide-react';
+import { Ban, CheckCircle2, Copy, Download, Edit3, Eye, Link2, Search, UserPlus } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { StatusBadge } from '../../components/badges/StatusBadge';
 import { CopyButton } from '../../components/common/CopyButton';
@@ -22,7 +22,6 @@ export function AdminInvestorsPage() {
   const adminUpdateInvestor = useSpxStore((s) => s.adminUpdateInvestor);
   const toggleSuspendInvestor = useSpxStore((s) => s.toggleSuspendInvestor);
   const createInvestorInvite = useSpxStore((s) => s.createInvestorInvite);
-  const issuePasswordReset = useSpxStore((s) => s.issuePasswordReset);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -98,11 +97,6 @@ export function AdminInvestorsPage() {
     setOneTimeLink(result.inviteUrl); setInviteOpen(false); setInviteName(''); setInviteEmail('');
   };
 
-  const handleResetLink = async (investorId: string) => {
-    setFormError('');
-    const result = await issuePasswordReset(investorId);
-    if (result.ok && result.resetUrl) setOneTimeLink(result.resetUrl); else setFormError(result.error || 'Unable to issue reset link.');
-  };
 
   const personalizedSaleLink = linkInvestor
     ? createSaleStageUrl(linkStageId, linkInvestor.id)
@@ -238,12 +232,6 @@ export function AdminInvestorsPage() {
                         ><Link2 className="w-3.5 h-3.5" /></button>
                         <button
                           type="button"
-                          onClick={() => void handleResetLink(inv.id)}
-                          title="Issue one-time password reset link"
-                          className="p-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
-                        ><KeyRound className="w-3.5 h-3.5" /></button>
-                        <button
-                          type="button"
                           onClick={() => setViewInvestor(inv)}
                           title="View Investor"
                           className="p-1.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200"
@@ -349,7 +337,7 @@ export function AdminInvestorsPage() {
         )}
       </ModalShell>
 
-      <ModalShell open={inviteOpen} onClose={() => { setInviteOpen(false); setFormError(''); }} title="Invite Investor" subtitle="The investor sets their own password. The link is shown once and expires in 24 hours.">
+      <ModalShell open={inviteOpen} onClose={() => { setInviteOpen(false); setFormError(''); }} title="Invite Investor" subtitle="The invited email is allowlisted in D1. The investor registers with Firebase and verifies that exact address.">
         <form onSubmit={handleCreateInvite} className="space-y-4 text-xs">
           <label className="block space-y-1.5"><span className="text-slate-300">Full name</span><input required maxLength={120} value={inviteName} onChange={(event) => setInviteName(event.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" /></label>
           <label className="block space-y-1.5"><span className="text-slate-300">Email</span><input required type="email" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" /></label>
@@ -359,7 +347,7 @@ export function AdminInvestorsPage() {
         </form>
       </ModalShell>
 
-      <ModalShell open={Boolean(oneTimeLink)} onClose={() => setOneTimeLink('')} title="One-time account link" subtitle="Copy this link now and send it to the investor through your approved channel. It will not be shown again.">
+      <ModalShell open={Boolean(oneTimeLink)} onClose={() => setOneTimeLink('')} title="Investor registration link" subtitle="This link contains no credential. Portal access still requires the verified invited email to match the D1 allowlist.">
         <div className="space-y-3"><code className="block max-h-24 overflow-auto break-all rounded-lg bg-slate-950 border border-slate-800 p-3 text-[11px] text-blue-200">{oneTimeLink}</code><button type="button" onClick={() => void navigator.clipboard.writeText(oneTimeLink)} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs text-white"><Copy className="w-3.5 h-3.5" />Copy link</button></div>
       </ModalShell>
 

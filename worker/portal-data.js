@@ -446,48 +446,23 @@ export async function handlePortalData(request, env, url, user) {
     if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 254 || !name || name.length > 120) return fail('Enter a valid investor name and email.');
     const id = `SPX-INV-${crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
     const userId = crypto.randomUUID();
-    const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const timestamp = nowIso();
-    const expires = Math.floor(Date.now() / 1000) + 86_400;
-    const hash = await digestToken(token);
     try {
       await env.DB.batch([
-        env.DB.prepare(`INSERT INTO users (id,email,name,role,investor_id,password_hash,status,created_at)
+        env.DB.prepare(`INSERT INTO users (id,email,name,role,investor_id,firebase_uid,status,created_at)
           VALUES (?,?,?,'investor',?,NULL,'invited',?)`).bind(userId, email, name, id, Math.floor(Date.now() / 1000)),
         env.DB.prepare(`INSERT INTO investors (id,user_id,name,email,country,investor_type,registration_date)
           VALUES (?,?,?,?,?,?,?)`).bind(id, userId, name, email, String(body.country || '').slice(0, 100), ['Individual', 'Institutional', 'Syndicate'].includes(body.investorType) ? body.investorType : 'Individual', timestamp),
-        env.DB.prepare(`INSERT INTO token_links (token_hash,user_id,purpose,expires_at,created_by,created_at)
-          VALUES (?,?,'invite',?,?,?)`).bind(hash, userId, expires, user.id, Math.floor(Date.now() / 1000)),
         env.DB.prepare(`INSERT INTO audit_events (timestamp,actor_user_id,actor_email,action,target_id,details)
           VALUES (?, ?, ?, 'Created Investor Invite', ?, ?)`)
-          .bind(timestamp, user.id, user.email, id, `Created an invite for ${email}.`),
+          .bind(timestamp, user.id, user.email, id, `Created an email allowlist invite for ${email}.`),
       ]);
     } catch (error) {
       if (String(error?.message).includes('UNIQUE')) return fail('An account already exists for this email.', 409);
       throw error;
     }
     const portalOrigin = env.PORTAL_ORIGIN || 'https://spx.sphinxfnd.org';
-    return json({ investorId: id, inviteUrl: `${portalOrigin}/invite/${token}`, expiresAt: new Date(expires * 1000).toISOString() }, 201);
-  }
-
-  const resetMatch = url.pathname.match(/^\/api\/admin\/investors\/([^/]+)\/reset-link$/);
-  if (resetMatch && request.method === 'POST') {
-    if (!await rateLimit(env, `reset:${user.id}`, 8)) return fail('Too many password reset links were issued. Try again later.', 429);
-    const target = await env.DB.prepare('SELECT id FROM users WHERE investor_id=? AND status=\'active\'').bind(resetMatch[1]).first();
-    if (!target) return fail('Active investor account not found.', 404);
-    const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
-    const expires = Math.floor(Date.now() / 1000) + 86_400;
-    const timestamp = Math.floor(Date.now() / 1000);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE token_links SET used_at=? WHERE user_id=? AND purpose='password_reset' AND used_at IS NULL").bind(nowIso(), target.id),
-      env.DB.prepare("INSERT INTO token_links (token_hash,user_id,purpose,expires_at,created_by,created_at) VALUES (?,?,'password_reset',?,?,?)")
-        .bind(await digestToken(token), target.id, expires, user.id, timestamp),
-      env.DB.prepare(`INSERT INTO audit_events (timestamp,actor_user_id,actor_email,action,target_id,details)
-        VALUES (?, ?, ?, 'Issued Password Reset Link', ?, 'Issued a single-use password reset link.')`)
-        .bind(nowIso(), user.id, user.email, resetMatch[1]),
-    ]);
-    const portalOrigin = env.PORTAL_ORIGIN || 'https://spx.sphinxfnd.org';
-    return json({ resetUrl: `${portalOrigin}/reset-password/${token}`, expiresAt: new Date(expires * 1000).toISOString() }, 201);
+    return json({ investorId: id, inviteUrl: `${portalOrigin}/register?email=${encodeURIComponent(email)}` }, 201);
   }
 
   if (url.pathname === '/api/investor/profile' && request.method === 'PATCH') {

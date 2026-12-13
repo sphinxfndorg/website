@@ -13,11 +13,12 @@ The public site at `https://sphinxfnd.org` is built from [`main/`](main/), a Rea
 
 ## Local development
 
-Install each app's dependencies once, then start the main site:
+Use Node.js 20.19 or newer with npm. Install the three lockfile-defined dependency trees, then start the main site:
 
 ```sh
-npm --prefix main install
-npm --prefix ico-portal install
+npm ci
+npm ci --prefix main
+npm ci --prefix ico-portal
 npm run dev
 ```
 
@@ -26,23 +27,26 @@ The primary site runs at `http://localhost:3000`. Start the investor portal sepa
 ## Production build and deployment
 
 ```sh
+npm ci
+npm ci --prefix main
+npm ci --prefix ico-portal
 npm run build
 npx wrangler deploy
 ```
 
 The build compiles `main/` to `dist/`, compiles the portal, and assembles the portal and subdomain assets into the same `dist/` directory. Wrangler serves that directory through the existing Worker in `worker/main.js`. The Worker continues to handle `/api/*`, D1-backed portal authentication and data, and host-based routing for `spx`, `blocks`, `foundation`, and `whitepaper` subdomains. Client-side website routes fall back to the primary site's `index.html`.
 
-The Wrangler `build.command` runs `npm run build:ci` when Cloudflare Workers Builds executes `npx wrangler deploy`. The script installs both app dependencies from their Bun lockfiles before compiling and assembling the site. Leave the dashboard Build command as `None` while this Wrangler hook is enabled; setting both would build twice. If using a dashboard Build command instead, remove the Wrangler `build` block. Workers Builds settings are stored in Cloudflare, separately from `wrangler.json`.
+The Wrangler `build.command` runs `npm run build:ci` when Cloudflare Workers Builds executes `npx wrangler deploy`. Install the repository build tools with root `npm ci` before invoking Wrangler. The build script runs `npm ci` in both apps using their package locks, then compiles and assembles the site. This keeps the currently running Wrangler CLI intact while refreshing app dependencies. Leave the dashboard Build command as `None` while this Wrangler hook is enabled; setting both would build twice. If using a dashboard Build command instead, remove the Wrangler `build` block. Workers Builds settings are stored in Cloudflare, separately from `wrangler.json`.
 
-Configure the Cloudflare D1 binding and Worker credentials in the Cloudflare dashboard or Wrangler secrets. `ADMIN_BOOTSTRAP_TOKEN` must be set as a secret, never as a checked-in Wrangler variable. The one-time bootstrap also requires `BOOTSTRAP_ADMIN_EMAIL`.
+Configure the Cloudflare D1 binding and Worker secrets in Cloudflare. `MFA_ENCRYPTION_KEY` protects Worker TOTP secrets; `SPIF_VERIFIER_TOKEN` is used only when the external verifier is configured. ICO sign-in uses Firebase Authentication (Spark plan Email/Password or Google), then the D1 invite/role allowlist and Worker-issued session. The first admin bootstrap also requires `BOOTSTRAP_ADMIN_EMAIL` and a one-time D1 MFA setup token.
 
 The ICO portal's D1 schema, account/session lifecycle, and investor data access are documented in the [portal guide](ico-portal/README.md#what-login-reads-and-writes-in-d1).
 
-## Blog administration: Cloudflare Access, Firebase sign-in, and D1
+## Blog administration: Firebase sign-in, Worker TOTP, and D1
 
-The blog studio is at `https://sphinxfnd.org/admin/blog`. Cloudflare Access gates every admin page and `/api/admin/*` request. The Worker validates the Access JWT, then separately validates the Firebase ID token and blog-admin role. Google sign-in uses Firebase Authentication. Blog posts, delegated editors, and append-only audit events are stored in the existing Cloudflare D1 database; the browser no longer reads or writes Firestore.
+The blog studio is at `https://sphinxfnd.org/admin/blog`. Google sign-in uses Firebase Authentication. For every admin API request, the Worker verifies the Firebase ID token and Google provider, checks account status and recent authentication, checks the active D1 admin role, and requires a TOTP-authenticated session plus CSRF token. Blog posts, delegated editors, and append-only audit events are stored in the existing Cloudflare D1 database; the browser no longer reads or writes Firestore.
 
-The primary editor is `foundersphinx@gmail.com` (the non-secret `BLOG_ADMIN_EMAIL` Worker variable). The primary editor can grant or revoke editors. D1 writes use bound SQL values; post HTML is stripped server-side and Markdown is rendered as escaped React text. Keep Cloudflare Access MFA enabled on the blog hostname and API audience. `FIREBASE_PROJECT_ID` identifies the Firebase project used for ID-token validation.
+The primary editor is `foundersphinx@gmail.com` (the non-secret `BLOG_ADMIN_EMAIL` Worker variable) and must also have an active row in the D1 `blog_admins` allowlist. The primary editor can grant or revoke editors. D1 writes use bound SQL values; post HTML is sanitized server-side with the shared allowlist sanitizer. `FIREBASE_PROJECT_ID` identifies the Firebase project used for ID-token validation. ICO admin APIs require verified Firebase sign-in, a D1 admin role, and Worker-verified TOTP.
 
 ### Migration and local verification
 

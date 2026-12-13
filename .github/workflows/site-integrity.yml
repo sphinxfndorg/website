@@ -14,12 +14,16 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            main/package-lock.json
+            ico-portal/package-lock.json
+      - name: Install repository build tools
+        run: npm ci --no-audit --no-fund
       - name: Build approved website
         run: npm run build:ci
       - name: Compare live pages and assets

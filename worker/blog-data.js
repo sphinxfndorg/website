@@ -1,7 +1,10 @@
 import { sanitizeBlogHtml } from '../shared/blog-html-sanitizer.js';
+import { allowRecoveryAttempt, allowSetupAttempt, clearMfaCookies, currentAdminSession, handleMfa, issueMfaSessionResponse, startEnrollmentResponse, useRecoveryCode, verifyAdminCode } from './admin-mfa.js';
 
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const FIREBASE_JWKS_CACHE_MS = 60 * 60 * 1000;
+const FIREBASE_ACCOUNT_LOOKUP_URL = 'https://identitytoolkit.googleapis.com/v1/accounts:lookup';
+const BLOG_AUTH_MAX_AGE_SECONDS = 10 * 60;
 const BLOG_CATEGORIES = new Set([
   'Protocol Updates', 'Engineering', 'Research', 'Cryptography', 'Ecosystem', 'Foundation Announcements',
 ]);
@@ -48,7 +51,7 @@ async function firebaseJwks(forceRefresh = false) {
   }
 }
 
-async function verifyFirebaseIdentity(request, env) {
+export async function verifyFirebaseIdentity(request, env, { providers = ['google.com'], maxAuthAgeSeconds = BLOG_AUTH_MAX_AGE_SECONDS, requireMfa = env.BLOG_REQUIRE_MFA === 'true' } = {}) {
   const projectId = typeof env.FIREBASE_PROJECT_ID === 'string' ? env.FIREBASE_PROJECT_ID.trim() : '';
   const authorization = request.headers.get('authorization') || '';
   const match = /^Bearer ([A-Za-z0-9._-]+)$/.exec(authorization);
@@ -74,10 +77,12 @@ async function verifyFirebaseIdentity(request, env) {
     || claims?.aud !== projectId
     || !Number.isFinite(claims.exp) || claims.exp <= now
     || !Number.isFinite(claims.iat) || claims.iat > now + 60
+    || claims.exp <= claims.iat
     || !Number.isFinite(claims.auth_time) || claims.auth_time > now + 60
+    || claims.auth_time > claims.iat + 60
     || claims.email_verified !== true
     || typeof claims.sub !== 'string' || !UID_RE.test(claims.sub)
-    || typeof claims.email !== 'string' || claims.email.length > 160 || !EMAIL_RE.test(claims.email)) return null;
+    || typeof claims.email !== 'string' || claims.email.length > 254 || !EMAIL_RE.test(claims.email)) return null;
 
   let keys = await firebaseJwks();
   let jwk = keys?.find((key) => key.kid === header.kid);
@@ -95,7 +100,43 @@ async function verifyFirebaseIdentity(request, env) {
   } catch {
     return null;
   }
-  return { uid: claims.sub, email: claims.email.trim().toLowerCase() };
+  if (!providers.includes(claims.firebase?.sign_in_provider)) return null;
+  if (Number.isFinite(maxAuthAgeSeconds) && now - claims.auth_time > maxAuthAgeSeconds) return { failure: 'reauth_required' };
+  if (requireMfa
+    && (typeof claims.firebase?.sign_in_second_factor !== 'string' || !claims.firebase.sign_in_second_factor.trim())) return { failure: 'mfa_required' };
+  return { uid: claims.sub, email: claims.email.trim().toLowerCase(), authTime: claims.auth_time };
+}
+
+export async function verifyFirebaseAccountStatus(identity, idToken, env) {
+  const apiKey = typeof env.FIREBASE_WEB_API_KEY === 'string' ? env.FIREBASE_WEB_API_KEY.trim() : '';
+  if (!apiKey || apiKey.length > 256) return { status: 503, code: 'identity_check_unavailable', error: 'Firebase account status could not be verified.' };
+  let response;
+  try {
+    response = await fetch(`${FIREBASE_ACCOUNT_LOOKUP_URL}?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ idToken }), redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    return { status: 503, code: 'identity_check_unavailable', error: 'Firebase account status could not be verified.' };
+  }
+  if (!response.ok) return response.status >= 500
+    ? { status: 503, code: 'identity_check_unavailable', error: 'Firebase account status could not be verified.' }
+    : { status: 401, code: 'invalid_identity', error: 'A valid, active Firebase Google sign-in is required.' };
+  let account;
+  try {
+    const body = await response.json();
+    account = Array.isArray(body?.users) && body.users.length === 1 ? body.users[0] : null;
+  } catch {
+    return { status: 503, code: 'identity_check_unavailable', error: 'Firebase account status could not be verified.' };
+  }
+  const validSince = Number(account?.validSince);
+  if (!account || account.localId !== identity.uid || typeof account.email !== 'string'
+    || account.email.trim().toLowerCase() !== identity.email || account.emailVerified !== true
+    || account.disabled !== false || !Number.isFinite(validSince)) {
+    return { status: 401, code: 'invalid_identity', error: 'A valid, active Firebase Google sign-in is required.' };
+  }
+  if (identity.authTime < validSince) return { status: 401, code: 'revoked_identity', error: 'This Firebase session was revoked. Sign in with Google again.' };
+  return { status: 200 };
 }
 
 async function readJson(request, maximumBytes = 48_000) {
@@ -170,11 +211,12 @@ function mapPost(row) {
 }
 
 async function findRole(env, identity) {
-  const primaryEmail = typeof env.BLOG_ADMIN_EMAIL === 'string' ? env.BLOG_ADMIN_EMAIL.trim().toLowerCase() : '';
-  if (primaryEmail && identity.email === primaryEmail) return { role: 'admin', label: 'Primary administrator', isPrimary: true };
-  const delegated = await env.DB.prepare(`SELECT firebase_uid AS uid,email,label FROM blog_admins
+  const allowlist = await env.DB.prepare(`SELECT firebase_uid AS uid,email,label FROM blog_admins
     WHERE firebase_uid=? AND email=? COLLATE NOCASE AND revoked_at IS NULL`).bind(identity.uid, identity.email).first();
-  return delegated ? { role: 'editor', label: delegated.label, isPrimary: false } : null;
+  if (!allowlist) return null;
+  const primaryEmail = typeof env.BLOG_ADMIN_EMAIL === 'string' ? env.BLOG_ADMIN_EMAIL.trim().toLowerCase() : '';
+  if (primaryEmail && identity.email === primaryEmail) return { role: 'admin', label: allowlist.label || 'Primary administrator', isPrimary: true };
+  return { role: 'editor', label: allowlist.label, isPrimary: false };
 }
 
 async function appendAudit(env, identity, action, target, details = '{}') {
@@ -204,12 +246,63 @@ export async function handleBlogRequest(request, env, url) {
   if (url.pathname === '/api/blog' || url.pathname.startsWith('/api/blog/')) return publicBlogRequest(request, env, url);
   if (url.pathname !== '/api/admin/blog' && !url.pathname.startsWith('/api/admin/blog/')) return null;
 
-  const identity = await verifyFirebaseIdentity(request, env);
-  if (!identity) return json({ error: 'A verified Firebase sign-in is required.' }, 401);
-  const role = await findRole(env, identity);
-  if (!role) return json({ error: 'Blog administrator role required.' }, 403);
-
   const path = url.pathname;
+  const adminAuthRoute = path === '/api/admin/blog/mfa/enroll/start' || path === '/api/admin/blog/mfa/enroll/activate' || path === '/api/admin/blog/mfa/verify';
+  if (adminAuthRoute) {
+    const idToken = /^Bearer ([A-Za-z0-9._-]+)$/.exec(request.headers.get('authorization') || '')?.[1];
+    const identity = await verifyFirebaseIdentity(request, env);
+    if (!identity) return json({ error: 'A recent, verified Google sign-in is required.', code: 'invalid_identity' }, 401);
+    if (identity.failure === 'reauth_required') return json({ error: 'Sign out and sign in with Google again; administrator authentication must be less than 10 minutes old.', code: identity.failure }, 401);
+    if (identity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: identity.failure }, 401);
+    const role = await findRole(env, identity);
+    if (!role) return json({ error: 'Blog administrator allowlist entry required.', code: 'role_required' }, 403);
+    const accountStatus = await verifyFirebaseAccountStatus(identity, idToken, env);
+    if (accountStatus.status !== 200) return json({ error: accountStatus.error, code: accountStatus.code }, accountStatus.status);
+    if (path === '/api/admin/blog/mfa/enroll/start' && request.method === 'POST') {
+      const body = await readJson(request, 4096);
+      if (!body || request.headers.get('Origin') !== new URL(request.url).origin || request.headers.get('X-Portal-Request') !== '1') return json({ error: 'Invalid request.' }, 403);
+      if (!await allowSetupAttempt(env, request, 'blog')) return json({ error: 'Too many setup attempts. Try again later.' }, 429);
+      const enabled = await env.DB.prepare("SELECT enabled_at FROM admin_mfa_credentials WHERE system='blog' AND subject=?").bind(identity.uid).first();
+      if (enabled?.enabled_at) return json({ error: 'MFA is already enrolled. Use the lost-phone reset procedure.' }, 409);
+      return startEnrollmentResponse(env, 'blog', identity.uid, identity.email, body.setupToken, identity.email, role.role);
+    }
+    if (path === '/api/admin/blog/mfa/enroll/activate' && request.method === 'POST') {
+      const mfaUrl = new URL('/api/auth/admin/mfa/enroll/activate', request.url);
+      return handleMfa(request, env, mfaUrl, { firebaseIdentity: identity });
+    }
+    if (path === '/api/admin/blog/mfa/verify' && request.method === 'POST') {
+      const body = await readJson(request, 4096);
+      if (!body || request.headers.get('Origin') !== new URL(request.url).origin || request.headers.get('X-Portal-Request') !== '1') return json({ error: 'Invalid request.' }, 403);
+      const enabled = await env.DB.prepare("SELECT enabled_at FROM admin_mfa_credentials WHERE system='blog' AND subject=?").bind(identity.uid).first();
+      if (!enabled?.enabled_at) return json({ error: 'Authenticator enrollment is required.' }, 403);
+      if (typeof body.code === 'string' && await allowRecoveryAttempt(env, request, 'blog')) {
+        if (await useRecoveryCode(env, 'blog', identity.uid, body.code)) return issueMfaSessionResponse(env, 'blog', identity.uid, identity.email, role.role);
+      } else if (typeof body.code === 'string') return json({ error: 'Too many MFA attempts. Try again later.' }, 429);
+      return verifyAdminCode(env, request, 'blog', identity.uid, identity.email, role.role, body.code);
+    }
+  }
+
+  const idToken = /^Bearer ([A-Za-z0-9._-]+)$/.exec(request.headers.get('authorization') || '')?.[1];
+  const firebaseIdentity = await verifyFirebaseIdentity(request, env);
+  if (!firebaseIdentity) return json({ error: 'A recent, verified Google sign-in is required.', code: 'invalid_identity' }, 401);
+  if (firebaseIdentity.failure === 'reauth_required') return json({ error: 'Sign out and sign in with Google again; administrator authentication must be less than 10 minutes old.', code: firebaseIdentity.failure }, 401);
+  if (firebaseIdentity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: firebaseIdentity.failure }, 401);
+  if (firebaseIdentity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: firebaseIdentity.failure }, 401);
+  const accountStatus = await verifyFirebaseAccountStatus(firebaseIdentity, idToken, env);
+  if (accountStatus.status !== 200) return json({ error: accountStatus.error, code: accountStatus.code }, accountStatus.status);
+  const adminSession = await currentAdminSession(request, env, 'blog');
+  if (!adminSession || adminSession.subject !== firebaseIdentity.uid || adminSession.email !== firebaseIdentity.email) return json({ error: 'Complete administrator TOTP verification.' }, 401);
+  const identity = firebaseIdentity;
+  const role = await findRole(env, identity);
+  if (!role || role.role !== adminSession.role) return json({ error: 'Blog administrator role revoked.' }, 403);
+
+  if (path === '/api/admin/blog/mfa/logout' && request.method === 'POST') {
+    await env.DB.prepare('DELETE FROM admin_mfa_sessions WHERE token_hash=?').bind(adminSession.token_hash).run();
+    const headers = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+    for (const value of clearMfaCookies()) headers.append('set-cookie', value);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+  }
+
   if (path === '/api/admin/blog/me' && request.method === 'GET') {
     return json({ user: { uid: identity.uid, email: identity.email, role: role.role, label: role.label }, isPrimaryAdmin: role.isPrimary });
   }

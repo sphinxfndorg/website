@@ -44,7 +44,7 @@ function PortalRouter() {
       const snapshot = await portalRequest<import('./store/useSpxStore').PortalSnapshot>('/api/portal');
       if (active) useSpxStore.getState().setPortalSnapshot(snapshot);
     }).catch(() => {
-      if (active) useSpxStore.getState().logout();
+      if (active) useSpxStore.getState().clearLocalSession();
     }).finally(() => {
       if (active) setAuthChecked(true);
     });
@@ -59,9 +59,9 @@ function PortalRouter() {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<AccountLinkPage purpose="invite" />} />
-        <Route path="/invite/:token" element={<AccountLinkPage purpose="invite" />} />
-        <Route path="/reset-password/:token" element={<AccountLinkPage purpose="password_reset" />} />
+        <Route path="/register" element={<AccountLinkPage />} />
+        <Route path="/invite/:token" element={<Navigate to="/register" replace />} />
+        <Route path="/reset-password/:token" element={<Navigate to="/login?reset=1" replace />} />
         <Route
           path="*"
           element={<Navigate to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />}

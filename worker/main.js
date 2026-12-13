@@ -1,13 +1,9 @@
 const SESSION_COOKIE = "spx_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 8;
-const PBKDF2_ITERATIONS = 600_000;
-const BLOG_ADMIN_HOST = "sphinxfnd.org";
-const ACCESS_JWKS_CACHE_MS = 5 * 60 * 1000;
+const SESSION_TTL_SECONDS = 60 * 30;
 import { handlePortalData } from './portal-data.js';
-import { handleBlogRequest } from './blog-data.js';
+import { handleBlogRequest, verifyFirebaseIdentity, verifyFirebaseAccountStatus } from './blog-data.js';
 import { portalEnvironment } from './environment.js';
-
-let accessJwksCache = { issuer: '', expiresAt: 0, keys: [] };
+import { allowSetupAttempt, clearMfaCookies, currentAdminSession, handleMfa, issueMfaChallenge, sha256, startEnrollmentResponse } from './admin-mfa.js';
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -66,99 +62,9 @@ function isAdminPage(pathname) {
 
 function isAdminApi(pathname) {
   const normalized = normalizedPathname(pathname);
-  return normalized === '/api/admin' || normalized.startsWith('/api/admin/') || normalized === '/api/auth/bootstrap-admin';
-}
-
-function decodeBase64Url(value) {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('invalid base64url');
-  const normalized = value.replaceAll('-', '+').replaceAll('_', '/');
-  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
-  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
-}
-
-function decodeJwtPart(value) {
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decodeBase64Url(value)));
-}
-
-async function accessJwks(env, forceRefresh = false) {
-  const issuer = typeof env.ACCESS_ISSUER === 'string' ? env.ACCESS_ISSUER : '';
-  let issuerUrl;
-  try { issuerUrl = new URL(issuer); } catch { return null; }
-  if (issuerUrl.protocol !== 'https:' || issuerUrl.pathname !== '/' || issuerUrl.search || issuerUrl.hash || issuerUrl.username || issuerUrl.password) return null;
-  const normalizedIssuer = issuerUrl.origin;
-  if (!forceRefresh && accessJwksCache.issuer === normalizedIssuer && accessJwksCache.expiresAt > Date.now()) return accessJwksCache.keys;
-  try {
-    const response = await fetch(`${normalizedIssuer}/cdn-cgi/access/certs`, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(5000),
-      redirect: 'error',
-    });
-    if (!response.ok) return null;
-    const body = await response.json();
-    if (!Array.isArray(body?.keys)) return null;
-    const keys = body.keys.filter((key) => key?.kty === 'RSA' && key?.kid && key?.n && key?.e && (!key.alg || key.alg === 'RS256') && (!key.use || key.use === 'sig'));
-    if (!keys.length) return null;
-    accessJwksCache = { issuer: normalizedIssuer, expiresAt: Date.now() + ACCESS_JWKS_CACHE_MS, keys };
-    return keys;
-  } catch {
-    return null;
-  }
-}
-
-async function verifyAccessJwt(token, env, audienceNames = ['ACCESS_AUD']) {
-  const issuer = typeof env.ACCESS_ISSUER === 'string' ? env.ACCESS_ISSUER.replace(/\/$/, '') : '';
-  const audiences = audienceNames.map((name) => typeof env[name] === 'string' ? env[name].trim() : '').filter(Boolean);
-  if (!issuer || !audiences.length || typeof token !== 'string' || token.length > 16_384) return false;
-  const segments = token.split('.');
-  if (segments.length !== 3) return false;
-  let header;
-  let claims;
-  let signature;
-  try {
-    header = decodeJwtPart(segments[0]);
-    claims = decodeJwtPart(segments[1]);
-    signature = decodeBase64Url(segments[2]);
-  } catch {
-    return false;
-  }
-  if (header?.alg !== 'RS256' || typeof header.kid !== 'string' || claims?.iss !== issuer) return false;
-  const tokenAudiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!audiences.some((audience) => tokenAudiences.includes(audience))) return false;
-  const now = Math.floor(Date.now() / 1000);
-  if (!Number.isFinite(claims.exp) || claims.exp <= now || (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now))) return false;
-  let keys = await accessJwks(env);
-  let jwk = keys?.find((key) => key.kid === header.kid);
-  if (!jwk) {
-    keys = await accessJwks(env, true);
-    jwk = keys?.find((key) => key.kid === header.kid);
-  }
-  if (!jwk) return false;
-  try {
-    const publicKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, signature, new TextEncoder().encode(`${segments[0]}.${segments[1]}`));
-  } catch {
-    return false;
-  }
-}
-
-async function hasAdminAccess(request, env, audienceNames = ['ACCESS_AUD']) {
-  const url = new URL(request.url);
-  const portal = portalEnvironment(env);
-  if (!portal) return false;
-  const builtInHosts = portal.name === 'production' ? [portal.siteDomain, BLOG_ADMIN_HOST] : [portal.siteDomain];
-  const allowedHosts = new Set([...builtInHosts, ...(String(env.ADMIN_ACCESS_HOSTS || '').split(/[\\s,]+/).filter(Boolean))]);
-  if (url.protocol !== 'https:' || !allowedHosts.has(url.hostname)) return false;
-  const candidates = [request.headers.get('Cf-Access-Jwt-Assertion'), cookieValue(request, 'CF_Authorization')].filter(Boolean);
-  for (const candidate of candidates) {
-    if (await verifyAccessJwt(candidate, env, audienceNames)) return true;
-  }
-  return false;
-}
-
-async function enforceAdminAccess(request, env, audienceNames = ['ACCESS_AUD']) {
-  return await hasAdminAccess(request, env, audienceNames)
-    ? null
-    : json({ error: 'Cloudflare Access administrator authentication is required.' }, 403);
+  return ((normalized === '/api/admin' || normalized.startsWith('/api/admin/'))
+      && normalized !== '/api/admin/blog' && !normalized.startsWith('/api/admin/blog/'))
+    ;
 }
 
 function base64(bytes) {
@@ -167,33 +73,8 @@ function base64(bytes) {
   return btoa(binary);
 }
 
-function fromBase64(value) {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-}
-
 async function digest(value) {
   return base64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-}
-
-async function passwordHash(password, salt = crypto.getRandomValues(new Uint8Array(16))) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS }, key, 256);
-  return `pbkdf2$${PBKDF2_ITERATIONS}$${base64(salt)}$${base64(bits)}`;
-}
-
-async function passwordMatches(password, stored) {
-  const [algorithm, iterations, salt, expected] = (stored || "").split("$");
-  if (algorithm !== "pbkdf2" || Number(iterations) !== PBKDF2_ITERATIONS) return false;
-  const actual = await passwordHash(password, fromBase64(salt));
-  return constantTimeEqual(actual, stored);
-}
-
-function constantTimeEqual(left, right) {
-  const a = new TextEncoder().encode(left);
-  const b = new TextEncoder().encode(right);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] || 0) ^ (b[i] || 0);
-  return diff === 0;
 }
 
 function setSessionCookie(token) {
@@ -211,184 +92,139 @@ function sameOrigin(request) {
 
 async function currentUser(request, env) {
   const token = cookieValue(request, SESSION_COOKIE);
-  if (!token) return null;
-  const row = await env.DB.prepare(
+  const row = token && await env.DB.prepare(
     `SELECT u.id, u.email, u.name, u.role, u.investor_id AS investorId
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0 AND u.status = 'active'`,
   ).bind(await digest(decodeURIComponent(token)), Math.floor(Date.now() / 1000)).first();
-  return row || null;
+  if (row) return row;
+  const adminSessionToken = cookieValue(request, 'admin_mfa_session');
+  if (!adminSessionToken) return null;
+  return env.DB.prepare(`SELECT u.id,u.email,u.name,u.role,u.investor_id AS investorId FROM admin_mfa_sessions m
+    JOIN users u ON u.id=m.subject WHERE m.token_hash=? AND m.system='ico' AND m.expires_at>? AND u.role='admin' AND u.disabled=0 AND u.status='active'`)
+    .bind(await sha256(adminSessionToken), Math.floor(Date.now() / 1000)).first();
+}
+
+function bearerToken(request) {
+  const value = request.headers.get('Authorization') || '';
+  const match = /^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(value);
+  return match?.[1] || '';
+}
+
+async function verifiedPortalIdentity(request, env) {
+  const idToken = bearerToken(request);
+  if (!idToken) return { response: json({ error: 'A valid Firebase sign-in is required.' }, 401) };
+  const identity = await verifyFirebaseIdentity(request, env, {
+    providers: ['google.com', 'password'], maxAuthAgeSeconds: 10 * 60, requireMfa: false,
+  });
+  if (!identity || identity.failure) return { response: json({ error: 'Firebase sign-in is invalid, expired, or requires a fresh sign-in.', code: identity?.failure || 'invalid_identity' }, 401) };
+  const account = await verifyFirebaseAccountStatus(identity, idToken, env);
+  if (account.status !== 200) return { response: json({ error: account.error, code: account.code }, account.status) };
+  return { identity, idToken };
 }
 
 async function authApi(request, env, url) {
   if (!env.DB) return json({ error: "Portal database is not configured." }, 503);
-  if (request.method !== "GET" && url.pathname !== "/api/auth/bootstrap-admin" &&
-      (!sameOrigin(request) || request.headers.get("X-Portal-Request") !== "1")) {
+  if (request.method !== "GET" && (!sameOrigin(request) || request.headers.get("X-Portal-Request") !== "1")) {
     return json({ error: "Invalid request origin or missing CSRF header." }, 403);
   }
-
   if (url.pathname === "/api/auth/me" && request.method === "GET") {
     const user = await currentUser(request, env);
     if (user?.role === 'admin') {
-      const denied = await enforceAdminAccess(request, env);
-      if (denied) return denied;
+      const mfa = await currentAdminSession(request, env, 'ico');
+      if (!mfa || mfa.subject !== user.id) return json({ error: 'Complete administrator TOTP verification.' }, 401);
     }
     return user ? json({ user }) : json({ user: null }, 401);
   }
-
   if (url.pathname === "/api/auth/logout" && request.method === "POST") {
-    const user = await currentUser(request, env);
-    if (user?.role === 'admin') {
-      const denied = await enforceAdminAccess(request, env);
-      if (denied) return denied;
-    }
     const token = cookieValue(request, SESSION_COOKIE);
     if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await digest(decodeURIComponent(token))).run();
-    return json({ ok: true }, 200, { "set-cookie": clearSessionCookie() });
+    const mfa = await currentAdminSession(request, env, 'ico');
+    if (mfa) await env.DB.prepare('DELETE FROM admin_mfa_sessions WHERE token_hash=?').bind(mfa.token_hash).run();
+    const headers = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+    for (const value of [...clearMfaCookies(), clearSessionCookie()]) headers.append('set-cookie', value);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   }
-
-  if (url.pathname === '/api/auth/password/change' && request.method === 'POST') {
-    const user = await currentUser(request, env);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
+  if (url.pathname === '/api/auth/session' && request.method === 'POST') {
+    const verified = await verifiedPortalIdentity(request, env);
+    if (verified.response) return verified.response;
+    const { identity } = verified;
+    const user = await env.DB.prepare(`SELECT id,email,name,role,investor_id AS investorId,firebase_uid AS firebaseUid,status,disabled
+      FROM users WHERE email=? COLLATE NOCASE`).bind(identity.email).first();
+    if (!user || user.disabled || !['invited','active'].includes(user.status)) return json({ error: 'This verified email is not invited to the portal.' }, 403);
+    if (user.firebaseUid && user.firebaseUid !== identity.uid) return json({ error: 'This email is already bound to another Firebase account.' }, 403);
+    const uidOwner = await env.DB.prepare('SELECT id FROM users WHERE firebase_uid=?').bind(identity.uid).first();
+    if (uidOwner && uidOwner.id !== user.id) return json({ error: 'This Firebase account is already bound to another portal user.' }, 403);
+    if (user.role === 'investor' && !user.investorId) return json({ error: 'Investor record is not configured.' }, 403);
+    if (user.role === 'admin' && identity.email !== user.email.toLowerCase()) return json({ error: 'Administrator identity mismatch.' }, 403);
+    if (!user.firebaseUid) {
+      let bind;
+      try {
+        bind = await env.DB.prepare(`UPDATE users SET firebase_uid=?,status='active' WHERE id=? AND email=? COLLATE NOCASE AND firebase_uid IS NULL AND disabled=0 AND status IN ('invited','active')`).bind(identity.uid, user.id, identity.email).run();
+      } catch (error) {
+        if (String(error?.message).includes('UNIQUE')) return json({ error: 'This Firebase account is already bound to another portal user.' }, 403);
+        throw error;
+      }
+      if (!bind.meta?.changes) return json({ error: 'This account was concurrently linked. Sign in again.' }, 409);
+    }
     if (user.role === 'admin') {
-      const denied = await enforceAdminAccess(request, env);
-      if (denied) return denied;
+      const credential = await env.DB.prepare("SELECT enabled_at FROM admin_mfa_credentials WHERE system='ico' AND subject=?").bind(user.id).first();
+      if (!credential?.enabled_at) return json({ error: 'Administrator TOTP enrollment is required.', code: 'mfa_enrollment_required' }, 403);
+      const cookie = await issueMfaChallenge(env, 'ico', user.id, user.email, user.role);
+      return json({ mfaRequired: true, user: { id: user.id, email: user.email, name: user.name, role: user.role, investorId: null } }, 202, { 'set-cookie': cookie });
     }
-    const body = await readJsonRequest(request);
-    const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
-    const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
-    if (newPassword.length < 15 || newPassword.length > 256) return json({ error: 'Choose a password with at least 15 characters.' }, 400);
-    const row = await env.DB.prepare("SELECT password_hash AS passwordHash FROM users WHERE id=? AND status='active'").bind(user.id).first();
-    if (!row?.passwordHash || !await passwordMatches(currentPassword, row.passwordHash)) return json({ error: 'Current password is incorrect.' }, 401);
-    const newHash = await passwordHash(newPassword);
+    const token = base64(crypto.getRandomValues(new Uint8Array(32))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+    const now = Math.floor(Date.now()/1000), expires = now + SESSION_TTL_SECONDS;
     await env.DB.batch([
-      env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(newHash, user.id),
-      env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id=? OR expires_at<=?').bind(user.id, now),
+      env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)').bind(await digest(token), user.id, expires, now),
     ]);
-    return json({ ok: true }, 200, { 'set-cookie': `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict` });
+    return json({ user: { id:user.id,email:user.email,name:user.name,role:user.role,investorId:user.investorId } }, 200, { 'set-cookie': setSessionCookie(encodeURIComponent(token)) });
   }
-
-  if (url.pathname === "/api/auth/login" && request.method === "POST") {
-    const body = await readJsonRequest(request);
-    if (body === null) return json({ error: "Invalid request." }, 400);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: "Enter a valid email and password." }, 400);
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    const password = typeof body.password === "string" ? body.password : "";
-    if (email.length > 254 || password.length > 256 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
-      return json({ error: "Enter a valid email and password." }, 400);
-    }
-    const now = Math.floor(Date.now() / 1000);
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    // Rate limit only the source IP. Email-keyed locks let anyone who knows
-    // an admin address deny that account service from unrelated networks.
-    const rateKey = await digest(`login-ip:${ip}`);
-    const limit = await env.DB.prepare("SELECT attempts, window_started_at AS windowStartedAt, locked_until AS lockedUntil FROM login_attempts WHERE key_hash = ?")
-      .bind(rateKey).first();
-    if (limit?.lockedUntil > now) return json({ error: "Too many sign-in attempts from this network. Try again later." }, 429, { "retry-after": String(limit.lockedUntil - now) });
-    const user = await env.DB.prepare("SELECT id, email, name, role, investor_id AS investorId, password_hash AS passwordHash FROM users WHERE email = ? AND disabled = 0 AND status='active'")
-      .bind(email).first();
-    if (user?.role === 'admin') {
-      const denied = await enforceAdminAccess(request, env);
-      if (denied) return denied;
-    }
-    const storedHash = user?.passwordHash || await passwordHash("invalid-account-password", new Uint8Array(16));
-    const valid = await passwordMatches(password, storedHash) && Boolean(user);
-    if (!valid) {
-      const withinWindow = limit && now - limit.windowStartedAt < 900;
-      const attempts = withinWindow ? limit.attempts + 1 : 1;
-      const lockedUntil = attempts >= 20 ? now + 900 : 0;
-      await env.DB.prepare(`INSERT INTO login_attempts (key_hash, attempts, window_started_at, locked_until)
-        VALUES (?, ?, ?, ?) ON CONFLICT(key_hash) DO UPDATE SET attempts = excluded.attempts,
-        window_started_at = excluded.window_started_at, locked_until = excluded.locked_until`)
-        .bind(rateKey, attempts, withinWindow ? limit.windowStartedAt : now, lockedUntil).run();
-      await env.DB.prepare("DELETE FROM login_attempts WHERE window_started_at < ?").bind(now - 86_400).run();
-      return json({ error: "Email or password is incorrect." }, 401);
-    }
-    await env.DB.prepare("DELETE FROM login_attempts WHERE key_hash = ?").bind(rateKey).run();
-    const token = base64(crypto.getRandomValues(new Uint8Array(32))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-    const expires = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM sessions WHERE user_id = ? OR expires_at <= ?").bind(user.id, Math.floor(Date.now() / 1000)),
-      env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-        .bind(await digest(token), user.id, expires, Math.floor(Date.now() / 1000)),
-    ]);
-    delete user.passwordHash;
-    return json({ user }, 200, { "set-cookie": setSessionCookie(encodeURIComponent(token)) });
-  }
-
-  if (url.pathname === "/api/auth/bootstrap-admin" && request.method === "POST") {
-    if (!env.ADMIN_BOOTSTRAP_TOKEN || !env.BOOTSTRAP_ADMIN_EMAIL) return json({ error: "Admin bootstrap is not configured." }, 503);
-    const supplied = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
-    if (!supplied || !constantTimeEqual(await digest(supplied), await digest(env.ADMIN_BOOTSTRAP_TOKEN))) return json({ error: "Unauthorized." }, 401);
-    const body = await readJsonRequest(request);
-    if (body === null) return json({ error: "Invalid request." }, 400);
-    const password = typeof body.password === "string" ? body.password : "";
-    if (password.length < 15 || password.length > 256) return json({ error: "Choose a password with at least 15 characters." }, 400);
-    const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin'").first();
-    if (count.count > 0) return json({ error: "An administrator is already provisioned." }, 409);
+  if (url.pathname === '/api/auth/bootstrap-admin' && request.method === 'POST') {
+    if (!env.BOOTSTRAP_ADMIN_EMAIL || !env.MFA_ENCRYPTION_KEY) return json({ error: 'Administrator bootstrap is not configured.' }, 503);
+    if (!await allowSetupAttempt(env, request, 'ico-bootstrap')) return json({ error: 'Too many bootstrap attempts. Try again later.' }, 429);
+    const verified = await verifiedPortalIdentity(request, env);
+    if (verified.response) return verified.response;
+    const { identity } = verified;
     const email = env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase();
+    if (identity.email !== email) return json({ error: 'This Firebase account is not the configured bootstrap administrator.' }, 403);
+    const body = await readJsonRequest(request);
+    const setupToken = typeof body?.setupToken === 'string' ? body.setupToken : '';
+    if (setupToken.length < 32 || setupToken.length > 128) return json({ error: 'A single-use administrator setup token is required.' }, 400);
+    const setupHash = await sha256(setupToken), now = Math.floor(Date.now()/1000);
+    const setup = await env.DB.prepare("SELECT 1 AS valid FROM admin_mfa_setup_tokens WHERE token_hash=? AND system='ico' AND subject=? AND used_at IS NULL AND expires_at>?").bind(setupHash,email,now).first();
+    if (!setup) return json({ error: 'The setup token is invalid, expired, or already used.' }, 401);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='admin'").first();
+    if (count.count) return json({ error: 'An administrator is already provisioned.' }, 409);
     const id = crypto.randomUUID();
     try {
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO admin_bootstrap_guard (id,bootstrapped_at) VALUES (1,?)").bind(id),
-        env.DB.prepare("INSERT INTO users (id, email, name, role, password_hash, status, created_at) VALUES (?, ?, ?, 'admin', ?, 'active', ?)")
-          .bind(id, email, "Portal Administrator", await passwordHash(password), Math.floor(Date.now() / 1000)),
+        env.DB.prepare('INSERT INTO admin_bootstrap_guard(id,bootstrapped_at) VALUES(1,?)').bind(new Date(now*1000).toISOString()),
+        env.DB.prepare("INSERT INTO users(id,email,name,role,firebase_uid,status,created_at) VALUES(?,?,?,'admin',?,'active',?)").bind(id,email,'Portal Administrator',identity.uid,now),
+        env.DB.prepare('UPDATE admin_mfa_setup_tokens SET subject=? WHERE token_hash=? AND subject=? AND used_at IS NULL').bind(id,setupHash,email),
       ]);
     } catch (error) {
-      if (String(error?.message).includes('UNIQUE') || String(error?.message).includes('PRIMARY KEY')) return json({ error: "The initial administrator is already provisioned." }, 409);
+      if (String(error?.message).includes('UNIQUE') || String(error?.message).includes('PRIMARY KEY')) return json({ error: 'The initial administrator is already provisioned.' }, 409);
       throw error;
     }
-    return json({ ok: true }, 201);
+    return startEnrollmentResponse(env,'ico',id,email,setupToken,email,'admin');
   }
-
+  if (url.pathname === '/api/auth/admin/mfa/enroll/start' && request.method === 'POST') {
+    if (!env.MFA_ENCRYPTION_KEY) return json({ error: 'Administrator MFA encryption is not configured.' }, 503);
+    if (!await allowSetupAttempt(env, request, 'ico-reset')) return json({ error: 'Too many setup attempts. Try again later.' }, 429);
+    const verified = await verifiedPortalIdentity(request, env);
+    if (verified.response) return verified.response;
+    const { identity } = verified;
+    const user = await env.DB.prepare("SELECT id,email FROM users WHERE firebase_uid=? AND role='admin' AND disabled=0 AND status='active'").bind(identity.uid).first();
+    if (!user || user.email.toLowerCase() !== identity.email) return json({ error: 'An active D1 administrator account is required.' }, 403);
+    const credential = await env.DB.prepare("SELECT enabled_at FROM admin_mfa_credentials WHERE system='ico' AND subject=?").bind(user.id).first();
+    if (credential?.enabled_at) return json({ error: 'An authenticator is already active. Use the documented lost-phone recovery procedure.' }, 409);
+    const body = await readJsonRequest(request), setupToken = typeof body?.setupToken === 'string' ? body.setupToken : '';
+    return startEnrollmentResponse(env,'ico',user.id,user.email,setupToken,user.email,'admin');
+  }
+  if (url.pathname.startsWith('/api/auth/password') || url.pathname.startsWith('/api/auth/invites/')) return json({ error: 'This password or invite-token endpoint has been removed. Use Firebase Authentication.' }, 404);
   return null;
-}
-
-async function consumeAccountToken(request, env, purpose) {
-  const key = `${purpose}:${request.headers.get('CF-Connecting-IP') || 'unknown'}`;
-  const keyHash = await digest(key);
-  const nowEpoch = Math.floor(Date.now() / 1000);
-  const previous = await env.DB.prepare('SELECT attempts,window_started_at AS started,locked_until AS locked FROM login_attempts WHERE key_hash=?').bind(keyHash).first();
-  if (previous?.locked > nowEpoch) return json({ error: 'Too many account-link attempts. Try again later.' }, 429, { 'retry-after': String(previous.locked - nowEpoch) });
-  const body = await readJsonRequest(request);
-  const token = typeof body?.token === 'string' ? body.token : '';
-  const password = typeof body?.password === 'string' ? body.password : '';
-  if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return json({ error: "This account link is invalid or expired." }, 400);
-  if (password.length < 15 || password.length > 256) return json({ error: "Choose a password with at least 15 characters." }, 400);
-  const now = Math.floor(Date.now() / 1000);
-  const tokenHash = await digest(token);
-  const existing = await env.DB.prepare(`SELECT l.user_id,u.role FROM token_links l JOIN users u ON u.id=l.user_id
-    WHERE l.token_hash=? AND l.purpose=? AND l.used_at IS NULL AND l.expires_at>?`).bind(tokenHash, purpose, now).first();
-  if (!existing) {
-    const started = previous && nowEpoch - previous.started < 900 ? previous.started : nowEpoch;
-    const attempts = started === previous?.started ? previous.attempts + 1 : 1;
-    await env.DB.prepare(`INSERT INTO login_attempts (key_hash,attempts,window_started_at,locked_until) VALUES (?,?,?,?)
-      ON CONFLICT(key_hash) DO UPDATE SET attempts=excluded.attempts,window_started_at=excluded.window_started_at,locked_until=excluded.locked_until`)
-      .bind(keyHash, attempts, started, attempts >= 8 ? nowEpoch + 900 : 0).run();
-    return json({ error: "This account link has already been used or has expired." }, 400);
-  }
-  if (existing.role === 'admin') {
-    const denied = await enforceAdminAccess(request, env, ['ACCESS_API_AUD']);
-    if (denied) return denied;
-  }
-  const marker = `${new Date().toISOString()}:${crypto.randomUUID()}`;
-  const hash = await passwordHash(password);
-  await env.DB.batch([
-    env.DB.prepare("UPDATE token_links SET used_at=? WHERE token_hash=? AND purpose=? AND used_at IS NULL AND expires_at > ?")
-      .bind(marker, tokenHash, purpose, now),
-    env.DB.prepare(`UPDATE users SET password_hash=?,status='active' WHERE id=(
-      SELECT user_id FROM token_links WHERE token_hash=? AND purpose=? AND used_at=?) AND status IN ('invited','active')`)
-      .bind(hash, tokenHash, purpose, marker),
-    env.DB.prepare("DELETE FROM sessions WHERE user_id=(SELECT user_id FROM token_links WHERE token_hash=? AND purpose=? AND used_at=?)")
-      .bind(tokenHash, purpose, marker),
-  ]);
-  const consumed = await env.DB.prepare("SELECT user_id FROM token_links WHERE token_hash=? AND purpose=? AND used_at=?")
-    .bind(tokenHash, purpose, marker).first();
-  if (!consumed) return json({ error: "This account link has already been used or has expired." }, 400);
-  await env.DB.prepare('DELETE FROM login_attempts WHERE key_hash=?').bind(keyHash).run();
-  const user = await env.DB.prepare("SELECT id,email,name,role,investor_id AS investorId FROM users WHERE id=? AND status='active'")
-    .bind(consumed.user_id).first();
-  return json({ ok: true, user });
 }
 
 function securityHeaders(response, hostname, env) {
@@ -455,28 +291,23 @@ function securityHeaders(response, hostname, env) {
 async function handleRequest(request, env) {
     const url = new URL(request.url);
 
-    if (isAdminPage(url.pathname) || isAdminApi(url.pathname)) {
-      const audienceNames = url.pathname === '/api/auth/bootstrap-admin'
-        ? ['ACCESS_BOOTSTRAP_AUD']
-        : isAdminApi(url.pathname) ? ['ACCESS_API_AUD'] : ['ACCESS_AUD'];
-      const denied = await enforceAdminAccess(request, env, audienceNames);
-      if (denied) return denied;
-    }
-
     if (url.pathname.startsWith("/api/")) {
       try {
+        if (request.method === 'POST' && (url.pathname === '/api/auth/admin/mfa/enroll/activate' || url.pathname === '/api/auth/admin/mfa/verify')) {
+          const mfaResponse = await handleMfa(request, env, url);
+          if (mfaResponse) return mfaResponse;
+        }
         const response = await authApi(request, env, url);
         if (response) return response;
         const blogResponse = await handleBlogRequest(request, env, url);
         if (blogResponse) return blogResponse;
-        if (url.pathname === '/api/auth/invites/accept' && request.method === 'POST') return await consumeAccountToken(request, env, 'invite');
-        if (url.pathname === '/api/auth/password-reset/accept' && request.method === 'POST') return await consumeAccountToken(request, env, 'password_reset');
         const user = await currentUser(request, env);
-        if (user?.role === 'admin') {
-          const denied = await enforceAdminAccess(request, env, isAdminApi(url.pathname) ? ['ACCESS_API_AUD'] : ['ACCESS_AUD']);
-          if (denied) return denied;
+        if (user?.role === 'admin' && (isAdminApi(url.pathname) || url.pathname === '/api/portal')) {
+          const mfa = await currentAdminSession(request, env, 'ico');
+          if (!mfa || mfa.subject !== user.id) return json({ error: 'Administrator TOTP verification is required.' }, 401);
         }
-        return await handlePortalData(request, env, url, user);
+        const portalResponse = await handlePortalData(request, env, url, user);
+        return portalResponse || json({ error: 'API endpoint not found.' }, 404);
       } catch (error) {
         console.error("Portal API error", error);
         return json({ error: "The portal service could not complete this request." }, 500);

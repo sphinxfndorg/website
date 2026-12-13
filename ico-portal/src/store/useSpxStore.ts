@@ -6,6 +6,7 @@ import type {
   TreasuryConfig, UserRole,
 } from '../types/spx';
 import { portalRequest } from '../services/portalApi';
+import { firebaseSignOut } from '../services/firebase';
 
 export interface SubmitInvestmentInput {
   stageId: SaleStageId;
@@ -50,6 +51,7 @@ export interface SpxState extends PortalSnapshot {
   setPortalSnapshot: (snapshot: PortalSnapshot) => void;
   refreshPortal: () => Promise<void>;
   logout: () => void;
+  clearLocalSession: () => void;
   submitInvestment: (input: SubmitInvestmentInput) => Promise<ApiResult>;
   updateInvestorProfile: (investorId: string, updates: Partial<Pick<Investor, 'name' | 'walletAddress' | 'preferredNetwork' | 'country'>> & { notifications?: NotificationPreferences }) => Promise<ApiResult>;
   issueSpifChallenge: (address: string) => Promise<SpifChallengeResult>;
@@ -65,10 +67,8 @@ export interface SpxState extends PortalSnapshot {
   updateTreasuryConfig: (updates: Partial<Pick<TreasuryConfig, 'supportEmail' | 'platformName'>>) => Promise<ApiResult>;
   updateNetworkWallet: (network: BlockchainNetwork, address: string, contractAddress: string) => Promise<ApiResult>;
   createInvestorInvite: (input: { name: string; email: string; country?: string; investorType?: Investor['investorType'] }) => Promise<{ ok: boolean; error?: string; inviteUrl?: string }>;
-  issuePasswordReset: (investorId: string) => Promise<{ ok: boolean; error?: string; resetUrl?: string }>;
   submitSupportTicket: (input: { category: string; subject: string; message: string }) => Promise<ApiResult>;
   updateSupportTicket: (ticketId: string, status: 'Open' | 'In Progress' | 'Closed') => Promise<ApiResult>;
-  changePassword: (currentPassword: string, newPassword: string) => Promise<ApiResult>;
 }
 
 const emptyTreasury = {
@@ -127,6 +127,10 @@ export const useSpxStore = create<SpxState>()((set, get) => ({
   },
   logout: () => {
     void portalRequest('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    void firebaseSignOut().catch(() => undefined);
+    get().clearLocalSession();
+  },
+  clearLocalSession: () => {
     set({ ...emptySnapshot, session: { isAuthenticated: false, role: 'investor', activeInvestorId: '', adminName: '', adminEmail: '' }, user: { id: '', email: '', name: '', role: 'investor', investorId: null }, dataReady: false, dataError: '' });
   },
   submitInvestment: async (input) => {
@@ -204,7 +208,6 @@ export const useSpxStore = create<SpxState>()((set, get) => ({
     if (result.ok) await get().refreshPortal();
     return result;
   },
-  issuePasswordReset: async (investorId) => apiAction(`/api/admin/investors/${encodeURIComponent(investorId)}/reset-link`, 'POST', {}),
   submitSupportTicket: async (input) => {
     const result = await apiAction<{ ok: boolean; error?: string; ticketId?: string }>('/api/support', 'POST', input);
     if (result.ok) await get().refreshPortal();
@@ -213,11 +216,6 @@ export const useSpxStore = create<SpxState>()((set, get) => ({
   updateSupportTicket: async (ticketId, status) => {
     const result = await apiAction(`/api/admin/support/${encodeURIComponent(ticketId)}`, 'PATCH', { status });
     if (result.ok) await get().refreshPortal();
-    return result;
-  },
-  changePassword: async (currentPassword, newPassword) => {
-    const result = await apiAction('/api/auth/password/change', 'POST', { currentPassword, newPassword });
-    if (result.ok) get().logout();
     return result;
   },
 }));

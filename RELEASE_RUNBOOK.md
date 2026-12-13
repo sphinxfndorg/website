@@ -1,6 +1,6 @@
 # Website, ICO portal, and blog release runbook
 
-This runbook is for the `website` Worker and its `sphinx-ico-portal` D1 database. It covers the current checked-in migrations (`0001_portal_auth.sql`, `0002_spif_identity.sql`, `0003_blog_d1.sql`), Cloudflare Access, the Go SPIF verifier, Firebase blog export, and Firestore rules.
+This runbook is for the `website` Worker and its `sphinx-ico-portal` D1 database. It covers the current checked-in migrations (`0001_portal_auth.sql` through `0005_firebase_portal_auth.sql`), Worker-enforced TOTP, the Go SPIF verifier, Firebase blog export, and Firestore rules.
 
 **This document does not execute any release command.** Commands marked **PRODUCTION WRITE** change Cloudflare/Firebase configuration or production data. Do not run them until the checks and approvals in that step pass.
 
@@ -8,44 +8,61 @@ This runbook is for the `website` Worker and its `sphinx-ico-portal` D1 database
 
 1. **Payment gate:** the Worker permits submissions and approvals only when `PAYMENTS_ENABLED` is exactly the string `true`; missing, empty, false, or other values fail closed. The checked-in `wrangler.json` sets it to `false`. The portal UI reports payments as closed from server state, and admins cannot change this setting from the dashboard. Keep it false until testing and legal review are complete. Claims remain hard-disabled.
 2. **Blog import gate:** blog HTML is parsed with parse5 and sanitized through a shared allowlist before storage, import, API response, and rendering. Basic formatting and HTTPS/relative links are retained; images are retained only for same-site relative paths and the approved Sphinx hostnames. Scripts, event handlers, styles, iframes, unsafe URLs, and non-approved remote images are removed. Import preview lists every post whose normalized sanitized content differs from its source. Review this report and verify the staged rendering before applying the import.
-3. **Staging gate:** `wrangler.json` now defines `website-staging`, the `spx-staging.sphinxfnd.org` custom domain, isolated `sphinx-ico-portal-staging` D1, separate variables, and `PAYMENTS_ENABLED="false"`. Wrangler auto-provisions this staging D1 on the first staging deploy because its ID is intentionally not copied from production. Complete the staging checklist below before any production release.
-4. **Environment proof gate:** the Worker and Go verifier accept only the site domain assigned to their `APP_ENV`/`SPIF_ENVIRONMENT`: production `spx.sphinxfnd.org`, staging `spx-staging.sphinxfnd.org`. USI uses the same environment selection and rejects unknown/mismatched domains. Keep verifier tokens, URLs, Access audiences, and replay databases separate by environment.
-5. **Migration gate:** migrations are forward-only and `0003` is additive. Do not attempt to undo an applied migration with ad hoc SQL. The D1 rollback procedure below uses Time Travel and overwrites data after the checkpoint.
+3. **Staging gate:** `wrangler.json` defines `website-staging`, the `spx-staging.sphinxfnd.org` custom domain, isolated `sphinx-ico-portal-staging` D1, separate variables, and `PAYMENTS_ENABLED="false"`. The staging D1 must be created separately and its real `database_id` added to `env.staging.d1_databases[0]` before migration or deployment. The checked-in config intentionally has no staging ID yet; a dry run does not prove that the database exists. Complete the staging checklist below before any production release.
+4. **Environment proof gate:** the Worker and Go verifier accept only the site domain assigned to their `APP_ENV`/`SPIF_ENVIRONMENT`: production `spx.sphinxfnd.org`, staging `spx-staging.sphinxfnd.org`. USI uses the same environment selection and rejects unknown/mismatched domains. Keep verifier tokens, URLs, and replay databases separate by environment.
+5. **Migration gate:** migrations are forward-only. Do not attempt to undo an applied migration with ad hoc SQL. The D1 rollback procedure below uses Time Travel and overwrites data after the checkpoint.
 
 ## Staging environment setup (must pass before production steps)
 
-Wrangler `vars` and bindings do not inherit into named environments. The staging environment repeats its required non-secret settings and binds `DB` to a distinct named database. Top-level `keep_vars: true` preserves variables configured in the Cloudflare dashboard during later deploys; Wrangler secrets are preserved separately. Cloudflare documents these environment and preservation rules in [Wrangler environments](https://developers.cloudflare.com/workers/wrangler/environments/), [environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/), and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/).
+Wrangler `vars` and bindings do not inherit into named environments. The staging environment repeats its required non-secret settings and binds `DB` to a distinct named database. Top-level `keep_vars: true` preserves variables configured in the Cloudflare dashboard during later deploys; Wrangler secrets are preserved separately. Cloudflare requires a D1 `database_id` in the binding; create the database first and copy its returned UUID into the staging binding. See [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) and [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/).
 
-First inspect the merged staging configuration without publishing it:
+Create the isolated staging database (a **STAGING WRITE**) and record its returned UUID:
 
 ```sh
+npx wrangler d1 create sphinx-ico-portal-staging
+npx wrangler d1 list
+```
+
+Set that UUID as `database_id` in `env.staging.d1_databases[0]` in `wrangler.json`. Do not copy the production ID. Then verify the exact staging binding and ID:
+
+```sh
+npx wrangler d1 info sphinx-ico-portal-staging
 npx wrangler deploy --dry-run --env staging
 ```
 
-**Check:** the dry-run names `website-staging`, uses `APP_ENV=staging`, `SPIF_SITE_DOMAIN=spx-staging.sphinxfnd.org`, `PORTAL_ORIGIN=https://spx-staging.sphinxfnd.org`, and `PAYMENTS_ENABLED=false`, and reports the staging D1 binding `sphinx-ico-portal-staging`, never production D1. No upload or traffic change should occur.
+**Check:** the name and UUID reported by `d1 info` match the staging binding; dry-run reports `website-staging`, the staging D1 name, `APP_ENV=staging`, `SPIF_SITE_DOMAIN=spx-staging.sphinxfnd.org`, `PORTAL_ORIGIN=https://spx-staging.sphinxfnd.org`, and `PAYMENTS_ENABLED=false`. The production database ID and routes must not appear as staging targets.
 
-**Rollback:** none; dry-run is local. Stop if Wrangler resolves the production route, assets, or D1 for staging.
+**Rollback:** database creation cannot be undone by a local rollback. If the wrong staging database was created, stop before migration/deploy, confirm it contains no needed data, then delete only that staging database in Cloudflare. Do not reuse or delete the production database.
 
-Create a Cloudflare Access app for `spx-staging.sphinxfnd.org` with MFA and an administrator-only policy. The first staging deploy creates the Worker and D1 resource; it is a staging-only deployment and provisions the staging custom domain. Do not run this in the current no-deploy task:
+After the staging D1 UUID is checked in `wrangler.json`, apply migrations to that staging database before the first Worker deploy:
 
 ```sh
-npx wrangler deploy --env staging
 npx wrangler d1 migrations apply sphinx-ico-portal-staging --env staging --remote
 npx wrangler d1 migrations list sphinx-ico-portal-staging --env staging --remote
 npx wrangler d1 execute sphinx-ico-portal-staging --env staging --remote --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
 ```
 
-**Check:** Cloudflare shows Worker `website-staging`, domain `spx-staging.sphinxfnd.org`, and the separately created D1 database. The staging migration list shows all checked-in migrations applied and expected tables exist. Confirm `website-staging` has `PAYMENTS_ENABLED=false` and that the staging Access app enforces MFA.
+**Check:** the staging migration list shows migrations `0001` through `0005` applied and expected tables exist. Confirm each command targets only the staging D1 UUID recorded in `wrangler.json`.
 
-**Rollback:** set the staging Access policy to deny all, roll `website-staging` back to its previous version (or disable the staging Worker), remove the staging custom domain/route, and preserve or delete only the staging D1 after checking its contents. Never point it at `sphinx-ico-portal`.
+Configure staging secrets separately from production. In Firebase Authentication for `sphinx-fnd`, enable Email/Password and Google providers and add `spx-staging.sphinxfnd.org` as an authorized domain before deployment and admin sign-in. Configure `MFA_ENCRYPTION_KEY` for the Worker; configure `SPIF_VERIFIER_TOKEN` only when the staging verifier is available. These are **STAGING WRITES** to Worker/Firebase configuration. Do not reuse production secret values. Keep `PAYMENTS_ENABLED` set to `false`.
 
-Because named-environment `vars` are isolated, configure the staging-only Access values on `website-staging` after its first creation: `ACCESS_ISSUER`, `ACCESS_AUD`, `ACCESS_API_AUD`, and `ACCESS_BOOTSTRAP_AUD`. Use the staging Access issuer/audiences, not production audiences. The staging verifier URL and admin host are already declared in `wrangler.json`. Add `SPIF_VERIFIER_TOKEN` and bootstrap secrets only through the staging secrets workflow; use a distinct staging verifier token and replay DB. `keep_vars: true` retains dashboard variables on future Wrangler deploys. Never use production secrets in staging.
+Deploy only the staging environment:
+
+```sh
+npx wrangler deploy --env staging
+```
+
+**Check:** Cloudflare shows Worker `website-staging`, domain `spx-staging.sphinxfnd.org`, and the separately created staging D1 with the configured UUID. Confirm `website-staging` has `PAYMENTS_ENABLED=false` and both admin systems require an active TOTP session.
+
+**Rollback:** roll `website-staging` back to its previous version (or disable the staging Worker), remove the staging custom domain/route, and preserve or delete only the staging D1 after checking its contents. D1 migrations are forward-only; do not reverse them with ad hoc SQL. Never point staging at `sphinx-ico-portal`.
+
+Because named-environment `vars` and secrets are isolated, configure a separate staging `MFA_ENCRYPTION_KEY` and `SPIF_VERIFIER_TOKEN` for `website-staging`; use the staging verifier URL and replay DB. `keep_vars: true` retains dashboard variables on future Wrangler deploys. Never use production secrets in staging.
 
 Run a staging verifier with `SPIF_ENVIRONMENT=staging`, `SPIF_SITE_DOMAIN=spx-staging.sphinxfnd.org`, chain ID `7331`, and a staging-only replay store. In USI, launch the staging build/session with those same two environment values. Production verifier and USI configuration use `SPIF_ENVIRONMENT=production` and `SPIF_SITE_DOMAIN=spx.sphinxfnd.org`. The protocol verifier refuses a domain that does not exactly match its allowlisted environment.
 
 **Check:** on staging only, create and sign an ownership challenge, verify it with the staging verifier, and confirm a staging proof sent to the production verifier is rejected. Confirm staging payments remain closed and staging blog/admin actions write only to staging D1.
 
-**Rollback:** disable staging proof verification by removing its verifier URL/token, stop the staging verifier without deleting its replay DB, set the staging Access app to deny all, and roll back/disable only `website-staging`. No production service is changed by this rollback.
+**Rollback:** disable staging proof verification by removing its verifier URL/token, stop the staging verifier without deleting its replay DB, and roll back/disable only `website-staging`. No production service is changed by this rollback.
 
 ## 1. Confirm account, target, and release inputs
 
@@ -58,7 +75,7 @@ npx wrangler d1 info sphinx-ico-portal
 npx wrangler d1 migrations list sphinx-ico-portal --remote
 ```
 
-**Check:** confirm the authenticated Cloudflare account is the intended account, the database name/ID match [`wrangler.json`](wrangler.json), D1 is not a test database, and identify every unapplied migration. Current checked-in migration files are `0001_portal_auth.sql`, `0002_spif_identity.sql`, and `0003_blog_d1.sql`. Resolve unexpected database state or unknown migrations before continuing.
+**Check:** confirm the authenticated Cloudflare account is the intended account, the database name/ID match [`wrangler.json`](wrangler.json), D1 is not a test database, and identify every unapplied migration. Current checked-in migration files are `0001_portal_auth.sql` through `0005_firebase_portal_auth.sql`. Resolve unexpected database state or unknown migrations before continuing.
 
 **Rollback:** none; these are read-only inspection commands. Stop if the account or database ID is wrong.
 
@@ -94,40 +111,33 @@ npx wrangler d1 time-travel info sphinx-ico-portal
 
 **Rollback:** no database change has occurred. If the export or integrity check fails, stop. Re-run the export to a new file; do not proceed without a verified backup and checkpoint.
 
-## 3. Configure Cloudflare Access and Worker variables
+## 3. Configure Firebase sign-in and Worker-enforced TOTP
 
-Create/confirm Cloudflare Access self-hosted applications for both admin hostnames, `spx.sphinxfnd.org` and `sphinxfnd.org`:
+ICO investor and administrator sign-in use Firebase Authentication on the Spark plan. Enable only the Firebase Authentication Email/Password and Google providers in project `sphinx-fnd`; do not upgrade to Identity Platform. Add `spx.sphinxfnd.org`, `spx-staging.sphinxfnd.org`, and `localhost` to Authentication → Settings → Authorized domains. Keep Firebase email verification enabled and review the email templates and Spark quotas.
 
-| App path | Worker audience variable | Policy |
-| --- | --- | --- |
-| `/admin*`, `/ico-portal/admin*` | `ACCESS_AUD` | Allow named administrators; require MFA |
-| `/api/admin*` | `ACCESS_API_AUD` | Allow named administrators; require MFA |
-| `/api/auth/bootstrap-admin` | `ACCESS_BOOTSTRAP_AUD` | Allow only the initial administrator; require MFA |
+For every portal sign-in, the Worker verifies the Firebase ID token signature, key ID, issuer, audience, expiry, issue time, verified-email claim, supported provider (`password` or `google.com`), and recent `auth_time`. It calls Firebase Auth account lookup to reject disabled users and revoked tokens. It then requires an invited/active D1 email row, rejects disabled D1 users, and binds `firebase_uid` once. The D1 role remains authoritative. The Worker issues a 30-minute session for investors; ICO admins receive a challenge and must complete Worker TOTP before any admin endpoint works. Every admin API also checks D1 role, TOTP session expiry, same-origin, and CSRF.
 
-In **Cloudflare One → Access controls → Applications**, copy each app’s exact Audience (AUD) tag and the team issuer URL. In `wrangler.json`, add these non-secret values under `vars` before uploading the release version:
+Configure only `MFA_ENCRYPTION_KEY` for TOTP and, if the SPIF verifier is enabled, `SPIF_VERIFIER_TOKEN`. `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, and `BOOTSTRAP_ADMIN_EMAIL` are already declared as non-secret Worker configuration. Firebase's web API key is public and is used only for account-status lookup. No Worker password hash, password pepper, password reset link, or admin bearer bootstrap credential is part of the portal login design. Firebase handles password storage and reset.
 
-```json
-"ACCESS_ISSUER": "https://<team-name>.cloudflareaccess.com",
-"ACCESS_AUD": "<admin-ui-audience>",
-"ACCESS_API_AUD": "<admin-api-audience>",
-"ACCESS_BOOTSTRAP_AUD": "<bootstrap-audience>",
-"APP_ENV": "production",
-"SPIF_SITE_DOMAIN": "spx.sphinxfnd.org",
-"PAYMENTS_ENABLED": "false",
-"SPIF_VERIFIER_URL": "https://<verifier-host>/"
+Generate a single-use D1 setup token separately for initial provisioning or a verified lost-phone recovery:
+
+```sh
+node scripts/create-admin-mfa-setup-token.mjs ico <bootstrap-email> production
+# For an existing admin, use the D1 users.id as the subject instead.
+node scripts/create-admin-mfa-setup-token.mjs ico <ICO_USER_ID> production
 ```
 
-Set `APP_ENV` and `SPIF_SITE_DOMAIN` to the production values shown above. Set `PAYMENTS_ENABLED` to `false` for release. Set `SPIF_VERIFIER_URL` only after the production verifier is independently tested; the URL must be HTTPS and point at the production verifier host; the Worker appends `/v1/verify-ownership`. Leave payments closed until an explicitly approved later configuration release sets the value to the exact string `true`.
+The token generator prints a token and a D1 insert command. Run the insert against the matching environment and deliver the raw token through a channel separate from the administrator's Firebase account. For initial bootstrap, the D1 setup token subject is the exact `BOOTSTRAP_ADMIN_EMAIL`; the Worker creates that first admin row only after the matching verified Firebase identity signs in. The administrator opens `https://spx.sphinxfnd.org/login?bootstrap=1`, enters the setup token, sets up Google Authenticator, and must submit a valid first code before MFA activates. For existing-admin recovery, first verify identity out of band, revoke that subject's sessions, old MFA credential/recovery codes/enrollments/challenges/setup tokens, issue a new setup token bound to its D1 user ID, and use the existing-admin enrollment flow. Never reset based only on email access.
 
-Keep the existing `FIREBASE_PROJECT_ID`, `BLOG_ADMIN_EMAIL`, `PORTAL_ORIGIN`, and `SPHINX_CHAIN_ID` values. The Access values are identifiers, not secrets. Do not add `workers.dev` or preview hosts to `ADMIN_ACCESS_HOSTS`; the Worker deliberately rejects admin access on those hosts.
+TOTP uses RFC 6238, HMAC-SHA1, six digits, 30-second period, and at most one time step of drift. A time-step counter can be accepted once. Ten one-time recovery codes are displayed at activation and stored only as hashes. The enrollment UI displays the one-time manual key and `otpauth` URI; local QR rendering is not currently implemented, so verify and document this manual enrollment in staging before production onboarding. `MFA_ENCRYPTION_KEY` must be backed up securely and different per environment; losing it requires verified MFA re-enrollment because encrypted seeds cannot be recovered.
 
-**Check:** in Access, verify all three policies require MFA and cover both relevant custom hostnames. Check that no public/bypass policy matches these paths. Check `ACCESS_ISSUER` exactly matches the issuer in Access and that each audience is copied from the corresponding app, not guessed. Access gates must be fully configured before any new Worker version receives traffic.
+**Check:** verify wrong/expired/reused setup tokens, invalid first code, wrong/reused TOTP and recovery codes, expired sessions, missing CSRF, investor calls to admin APIs, uninvited email, UID mismatch, unverified email, invalid Firebase signature/issuer/audience/expiry/provider, disabled Firebase account, revoked token, and disabled D1 account all fail. Confirm successful email/password and Google sign-in only work for invited emails, first login binds UID once, and admin APIs succeed only after TOTP. Confirm `PAYMENTS_ENABLED` remains exactly `false`.
 
-**Rollback:** restore the prior values in `wrangler.json` and redeploy the previous Worker version using step 9. If Access changes already caused an immediate policy/config deployment, restore the prior Access application policies in Cloudflare One and verify the administrator login path. Changing dashboard variables or secrets can create/deploy Worker versions immediately; for the code release, bundle the variables in Wrangler config and use the staged version flow in step 9.
+**Rollback:** restore the prior Worker only if the prior authentication design remains safe for the data in that environment. Keep `0005` applied; do not recreate password hashes or token links. If Firebase auth or verification is unavailable, login fails closed. Preserve the MFA encryption key and D1 records for recovery.
 
 ## 4. Set up the Go SPIF verifier
 
-The portal calls a fixed HTTPS URL with a bearer token; `SPIF_VERIFIER` is not a Worker service binding. The Go service must be behind Cloudflare Tunnel (or equivalent), listen on loopback, use persistent storage for its replay database, and run as a single instance for that replay store. Do not put Cloudflare Access service-token authentication in front of it: the Worker caller currently sends only `Authorization: Bearer …`.
+The portal calls a fixed HTTPS URL with a bearer token; `SPIF_VERIFIER` is not a Worker service binding. The Go service must be behind a private network tunnel (or equivalent), listen on loopback, use persistent storage for its replay database, and run as a single instance for that replay store. The Worker caller sends only `Authorization: Bearer …`.
 
 On the verifier host, from the protocol repository:
 
@@ -213,30 +223,27 @@ The Tunnel hostname must route HTTPS to `http://127.0.0.1:8787`. The unauthentic
 
 ## 5. Prepare Worker secrets and D1 migrations
 
-Create a private secrets file outside the repository. It is consumed by the staged `versions upload` in step 9; do not run `wrangler secret put` for each value during staging because `secret put` immediately deploys a version. Add `SPIF_VERIFIER_TOKEN` only after the verifier has passed its staging checks; this does not open payments while `PAYMENTS_ENABLED` remains `false`.
+Create a private secrets file outside the repository. It is consumed by the staged `versions upload` in step 9; do not run `wrangler secret put` for each value during staging because `secret put` immediately deploys a version. The email is a non-secret Wrangler variable. Add `SPIF_VERIFIER_TOKEN` only after the verifier has passed its staging checks; this does not open payments while `PAYMENTS_ENABLED` remains `false`.
 
 ```sh
 umask 077
-printf 'New random one-time bootstrap token (at least 32 random bytes): '
-IFS= read -r -s ADMIN_BOOTSTRAP_TOKEN; printf '\n'
-export ADMIN_BOOTSTRAP_TOKEN
-node -e 'const fs=require("node:fs"); fs.writeFileSync("/private/tmp/website-release-secrets.json", JSON.stringify({BOOTSTRAP_ADMIN_EMAIL:"foundersphinx@gmail.com",ADMIN_BOOTSTRAP_TOKEN:process.env.ADMIN_BOOTSTRAP_TOKEN}), {mode:0o600})'
-unset ADMIN_BOOTSTRAP_TOKEN
+node --input-type=module -e 'import {randomBytes} from "node:crypto"; import {writeFileSync} from "node:fs"; const secrets={MFA_ENCRYPTION_KEY:randomBytes(32).toString("base64url")}; writeFileSync("/private/tmp/website-release-secrets.json",JSON.stringify(secrets),{mode:0o600,flag:"wx"})'
 ```
 
 When the verifier is ready, add `SPIF_VERIFIER_TOKEN` as another property in the secrets JSON using the same value configured on the verifier host, and add `SPIF_VERIFIER_URL` to Wrangler `vars`. Keep `PAYMENTS_ENABLED` set to `false`.
 
-Keep the one-time bootstrap token at least 32 random bytes. `SPIF_VERIFIER_TOKEN` is also at least 32 bytes. Payment submissions and approvals stay disabled unless `PAYMENTS_ENABLED` is exactly `true`; the dashboard cannot change this Worker environment value.
+Keep `MFA_ENCRYPTION_KEY` and `SPIF_VERIFIER_TOKEN` as distinct random secrets of at least 32 bytes. Payment submissions and approvals stay disabled unless `PAYMENTS_ENABLED` is exactly `true`; the dashboard cannot change this Worker environment value.
 
-Apply every pending migration in order only after the backup and access review:
+Apply every pending migration in order only after the backup and security review:
 
 ```sh
 npx wrangler d1 migrations apply sphinx-ico-portal --remote
 npx wrangler d1 migrations list sphinx-ico-portal --remote
 npx wrangler d1 execute sphinx-ico-portal --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','spif_link_challenges','blog_posts','blog_admins','blog_audit_events') ORDER BY name"
+npx wrangler d1 execute sphinx-ico-portal --remote --command "PRAGMA table_info(users)"
 ```
 
-**Check:** Wrangler reports each pending migration applied; `migrations list` shows all checked-in migrations applied; the query returns the expected portal and blog tables. `0003_blog_d1.sql` adds `blog_posts`, `blog_admins`, and append-only `blog_audit_events`. Stop if the migration list contains unexpected files or a migration fails.
+**Check:** Wrangler reports each pending migration applied; `migrations list` shows `0001` through `0005`; the table query returns the expected portal, blog, and admin MFA tables. `PRAGMA table_info(users)` includes `firebase_uid` and no `password_hash`. `0003_blog_d1.sql` adds `blog_posts`, `blog_admins`, and append-only `blog_audit_events`; `0004_admin_totp.sql` adds the MFA tables; `0005_firebase_portal_auth.sql` binds D1 users to Firebase UIDs and removes D1 password hashes and invite/reset token rows. Stop if a migration fails or the schema differs.
 
 **Rollback:** if only additive migrations were applied and no data is damaged, leave the new tables in place and roll back application code only. If a migration damaged production data, stop writes and restore the recorded checkpoint with the destructive command below only after approval:
 
@@ -297,13 +304,13 @@ Compare counts against the reviewed export; inspect every preview-reported chang
 There are two distinct administrator roles:
 
 - **ICO portal admin:** a D1 `users.role='admin'` account created once through `/api/auth/bootstrap-admin`. Use the email set by `BOOTSTRAP_ADMIN_EMAIL`; no default account exists.
-- **Blog primary admin:** the verified Firebase Google identity whose email matches `BLOG_ADMIN_EMAIL` in [`wrangler.json`](wrangler.json), currently `foundersphinx@gmail.com`. Cloudflare Access MFA is required as well. The blog primary can add/revoke delegated blog editors in the Blog Admin **Administrators** tab. The imported Firebase UID must match the signing-in user exactly.
+- **Blog primary admin:** a verified Firebase Google identity matching `BLOG_ADMIN_EMAIL` in [`wrangler.json`](wrangler.json), currently `foundersphinx@gmail.com`, with an active D1 UID allowlist row. The blog primary can add/revoke delegated blog editors after completing TOTP. The imported Firebase UID must match the signing-in user exactly.
 
 Prepare identity details before deployment, but perform the portal bootstrap only after the canary Worker is live in step 9. The imported Firebase UID/email must match the account that will sign into Blog Admin.
 
 ## 9. Upload and gradually deploy the Worker
 
-Before upload, verify `wrangler.json` includes production `APP_ENV`, exact `SPIF_SITE_DOMAIN=spx.sphinxfnd.org`, the exact Access issuer/audiences, `PAYMENTS_ENABLED: "false"`, any tested production verifier URL, and existing Firebase/blog variables. Confirm `PAYMENTS_ENABLED` is not set to `true` for this release. Top-level `keep_vars: true` preserves dashboard-managed variables on deploy; Wrangler preserves secrets. Named environments do not inherit vars or bindings, so staging declares its own complete vars and D1 binding and must be targeted with `--env staging`.
+Before upload, verify `wrangler.json` includes production `APP_ENV`, exact `SPIF_SITE_DOMAIN=spx.sphinxfnd.org`, `PAYMENTS_ENABLED: "false"`, any tested production verifier URL, and existing Firebase/blog variables. Confirm `PAYMENTS_ENABLED` is not set to `true` for this release. Top-level `keep_vars: true` preserves dashboard-managed variables on deploy; Wrangler preserves secrets. Named environments do not inherit vars or bindings, so staging declares its own complete vars and D1 binding and must be targeted with `--env staging`.
 
 Upload a version with secrets attached; this does not shift traffic:
 
@@ -324,7 +331,7 @@ curl --fail-with-body --silent --show-error https://sphinxfnd.org/api/blog?limit
 curl --fail-with-body --silent --show-error https://spx.sphinxfnd.org/api/auth/me
 ```
 
-In a browser, verify Access MFA, portal login/logout, public blog reads, admin blog page and role checks. Do not create a real payment or claim as a smoke test. Verify `/api/claims` still returns `403`. Check Worker logs/errors and D1 query failures before promoting.
+In a browser, verify ICO Firebase email/password and Google sign-in, email verification, D1 invite enforcement, first UID binding, logout and admin Firebase sign-in plus TOTP, blog Google sign-in plus TOTP, public blog reads, admin page and role checks. Do not create a real payment or claim as a smoke test. Verify `/api/claims` still returns `403`. Check Worker logs/errors and D1 query failures before promoting.
 
 Before promoting, check whether a portal admin already exists:
 
@@ -332,30 +339,11 @@ Before promoting, check whether a portal admin already exists:
 npx wrangler d1 execute sphinx-ico-portal --remote --command "SELECT COUNT(*) AS admin_count FROM users WHERE role='admin' AND status='active'"
 ```
 
-Only if `admin_count` is `0`, complete the one-time bootstrap using a valid Access session cookie. This is a production write:
+If `admin_count` is zero, create a one-time D1 setup token for `BOOTSTRAP_ADMIN_EMAIL` using the instruction in step 3, insert its hash row in D1, and give the raw token to the administrator out of band. The admin then signs in with the verified Firebase account and finishes enrollment at `https://spx.sphinxfnd.org/login?bootstrap=1`. Do not send or store Firebase passwords, ID tokens, setup tokens, or TOTP seeds in terminal history, tickets, or logs.
 
-```sh
-umask 077
-printf 'Cloudflare Access cookie: '
-IFS= read -r -s CF_ACCESS_COOKIE; printf '\n'
-printf 'Bootstrap bearer token: '
-IFS= read -r -s ADMIN_BOOTSTRAP_TOKEN; printf '\n'
-printf 'New portal admin password: '
-IFS= read -r -s PORTAL_ADMIN_PASSWORD; printf '\n'
-export CF_ACCESS_COOKIE ADMIN_BOOTSTRAP_TOKEN PORTAL_ADMIN_PASSWORD
-BOOTSTRAP_BODY="$(node -e 'process.stdout.write(JSON.stringify({password:process.env.PORTAL_ADMIN_PASSWORD}))')"
-export BOOTSTRAP_BODY
-BOOTSTRAP_CURL_CONFIG="$(mktemp /private/tmp/portal-bootstrap-curl.XXXXXX)"
-chmod 600 "$BOOTSTRAP_CURL_CONFIG"
-node -e 'const fs=require("node:fs"); const q=s=>JSON.stringify(s); fs.writeFileSync(process.argv[1], `cookie = ${q("CF_Authorization="+process.env.CF_ACCESS_COOKIE)}\nheader = ${q("Authorization: Bearer "+process.env.ADMIN_BOOTSTRAP_TOKEN)}\nheader = ${q("Origin: https://spx.sphinxfnd.org")}\nheader = ${q("X-Portal-Request: 1")}\nheader = ${q("Content-Type: application/json")}\ndata = ${q(process.env.BOOTSTRAP_BODY)}\n`, {mode:0o600})' "$BOOTSTRAP_CURL_CONFIG"
-curl --fail-with-body --silent --show-error --config "$BOOTSTRAP_CURL_CONFIG" https://spx.sphinxfnd.org/api/auth/bootstrap-admin
-rm -f "$BOOTSTRAP_CURL_CONFIG"
-unset CF_ACCESS_COOKIE ADMIN_BOOTSTRAP_TOKEN PORTAL_ADMIN_PASSWORD BOOTSTRAP_BODY
-```
+**Bootstrap check:** D1 has exactly one active admin matching `BOOTSTRAP_ADMIN_EMAIL`, with its Firebase UID bound; a valid first TOTP code activates MFA; recovery codes are saved; a new login requires Firebase plus TOTP. Investor APIs remain scoped and `PAYMENTS_ENABLED` is still `false`.
 
-**Bootstrap check:** response is `201`; the D1 count is one and the admin email matches `BOOTSTRAP_ADMIN_EMAIL`; that user can sign in. For blog admin, confirm `/api/admin/blog/me` returns the primary role for `foundersphinx@gmail.com`; verify imported editors' Firebase UID/email before granting access.
-
-**Bootstrap rollback:** if the wrong portal account was created, stop and disable it through an authorized admin workflow; use the pre-bootstrap Time Travel checkpoint only if its impact on all D1 writes is accepted. A wrong blog editor is revoked by the primary admin in the UI; do not edit audit rows. Once admin login is verified, remove `ADMIN_BOOTSTRAP_TOKEN` from a new staged secrets JSON file and upload a new Worker version; do not use `wrangler secret delete` during the canary because it deploys immediately.
+**Bootstrap rollback:** if the wrong account is provisioned, stop admin use, disable the D1 account, revoke its sessions and MFA rows after independent identity verification, and use the pre-bootstrap checkpoint only if the consequences of rewinding all D1 tables are accepted. Do not restore a password-login endpoint.
 
 Promote to 100% only after checks pass:
 
@@ -364,7 +352,7 @@ npx wrangler versions deploy <NEW_VERSION_ID>@100% --yes
 npx wrangler deployments list --json
 ```
 
-**Check:** new deployment is 100%; required routes still point to `website`; public routes return expected responses; Access blocks anonymous admin/API traffic and admits the configured admin; posts match the approved manifest; claims remain blocked. The local app build includes the App Check Enterprise key, but enforcement is not enabled by this runbook.
+**Check:** new deployment is 100%; required routes still point to `website`; public routes return expected responses; admin APIs reject requests without completed TOTP and accept only configured admins; posts match the approved manifest; claims remain blocked. The local app build includes the App Check Enterprise key, but enforcement is not enabled by this runbook.
 
 **Rollback:** immediately return traffic to the recorded old version:
 
