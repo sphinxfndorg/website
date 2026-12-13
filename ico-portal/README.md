@@ -128,34 +128,35 @@ New investor records begin with **Pending KYC**. An administrator must complete 
 
 ### Current payment gate and manual review
 
-This flow documents both the current closed state and the server-side sequence required if payments are explicitly enabled in a separately reviewed release. The committed configuration is `PAYMENTS_ENABLED="false"`; no transfer should be made while the gate is closed.
+The intended purchase calculation is **SPX allocation = USDT amount ÷ the selected ICO stage's SPX price**. Each stage has its own price, so the same USDT amount can yield a different SPX estimate in Angel, Private, or Public. The portal previews the selected stage's result before any transfer; on submission the Worker recalculates using the stage price from D1, stores that price snapshot and SPX amount, and the investor dashboard groups the resulting records by stage. Pending records remain pending review; only an admin-verified record counts as confirmed allocation.
+
+This flow documents both the current closed state and the server-side sequence required if payments are explicitly enabled in a separately reviewed release. The committed configuration is `PAYMENTS_ENABLED="false"`, and seeded stages are disabled with zero prices and limits. Therefore investors currently cannot submit real payments; no transfer should be made. A displayed calculator value is only a preview and cannot be treated as a purchase or received tokens.
 
 ```mermaid
 flowchart TD
-  A[Investor opens Buy SPX] --> B{Worker PAYMENTS_ENABLED exactly true?}
-  B -->|No: missing, false, or any other value| C[UI says payments are closed]
-  C --> D[Worker rejects payment submission]
-  C --> E[Worker rejects payment approval]
-  D --> F[No payment record or allocation is created]
-  E --> G[No approval state change]
-
-  B -->|Yes, only after reviewed enablement| H{Investor verified and SPIF ownership verified?}
-  H -->|No| I[Reject; do not show receiving instructions]
-  H -->|Yes| J{Sale stage active and server configuration valid?}
-  J -->|No| K[Reject submission]
-  J -->|Yes| L[Worker returns configured network, treasury and token contract]
-  L --> M[Investor sends USDT directly from own wallet]
+  A[Investor chooses Angel, Private or Public stage] --> B[Each stage displays its configured SPX price and limits]
+  B --> C[Investor enters a USDT amount]
+  C --> D[Preview: USDT amount divided by selected stage price]
+  D --> E[Show estimated SPX for the selected stage]
+  E --> F{Payments enabled exactly true?}
+  F -->|No: current configuration| G[Show payments closed; block submission and approval]
+  G --> H[No purchase or confirmed SPX allocation]
+  F -->|Yes, after reviewed release| I{KYC and SPIF ownership verified?}
+  I -->|No| J[Reject; do not show receiving instructions]
+  I -->|Yes| K{Selected stage active and network configuration valid?}
+  K -->|No| L[Reject submission]
+  K -->|Yes| M[Investor sends USDT directly to configured treasury]
   M --> N[Investor submits chain, asset, amount, sender and transaction hash]
-  N --> O[Worker revalidates all fields and calculates SPX allocation server-side]
-  O --> P{Unique chain + transaction hash?}
-  P -->|No| Q[Reject duplicate]
-  P -->|Yes| R[Create Pending investment]
-  R --> S[Admin checks transaction in official block explorer]
-  S --> T{Admin decision with note}
-  T -->|Approve| U[Store Verified status, reviewer, time, note and audit event]
-  U --> V[Record accounting allocation only; no token transfer]
-  T -->|Reject| W[Store Rejected status, reviewer, time, reason and audit event]
-  W --> X[No automatic refund or chain reversal]
+  N --> O[Worker validates request and recalculates from D1 stage price]
+  O --> P[Store price snapshot, calculated SPX and Pending status]
+  P --> Q[Investor dashboard shows this record under its ICO stage as pending]
+  Q --> R[Admin checks transfer on the official block explorer]
+  R --> S{Admin review with note}
+  S -->|Approve| T[Store Verified status and audit record]
+  T --> U[Before mainnet: dashboard shows future SPX for this stage]
+  U --> V[No token transfer before mainnet; this is a future allocation]
+  S -->|Reject| W[Store Rejected status and audit record]
+  W --> X[Dashboard excludes rejected SPX from confirmed stage totals]
 ```
 
 ### Before accepting funds
@@ -200,7 +201,27 @@ flowchart TD
   C --> G[Verified allocation is internal accounting data only]
 ```
 
-The diagram above describes deployed behavior. Any future claim flow requires a separately designed and audited implementation; the current portal has no claim operation to complete.
+The diagram above describes current behavior. Before mainnet, the investor dashboard shows the **number of future SPX allocated per ICO stage** from verified USDT purchases. That number is an allocation estimate/ledger record, not SPX held in the investor's wallet. The current portal has no claim operation to complete.
+
+### Intended investor claim flow after mainnet launch
+
+This is the target flow requested for mainnet; it is **not implemented or enabled in this repository**. It depends on the mainnet pool and claim protocol supporting SPHINCS+ proof validation and stage-linked purchase allocations. Until that protocol is implemented, audited, and released, `/api/claims` continues to return `403`.
+
+```mermaid
+flowchart TD
+  A[Before mainnet: investor dashboard shows future SPX by Angel, Private and Public stage] --> B[Investor's Verified purchases define each stage allocation]
+  B --> C[No claim action or token transfer is available before mainnet]
+  D[Mainnet and audited pool claim feature are officially enabled] --> E[Investor signs in and reviews final Verified allocation per stage]
+  E --> F[Investor selects a stage and amount available to claim]
+  F --> G[USI signs the claim request with the investor's SPHINCS+ private key]
+  G --> H[Portal sends signed claim request and stage purchase reference to pool]
+  H --> I[Pool checks signature against the SPIF address linked to that investor's purchase and stage]
+  I --> J{Valid proof, eligible allocation and unclaimed amount?}
+  J -->|No| K[Reject claim; allocation remains unclaimed]
+  J -->|Yes| L[Pool records claimed amount and prevents replay or over-claim]
+  L --> M[Pool distributes SPX on the announced mainnet]
+  M --> N[Portal displays claimed amount and transaction reference by stage]
+```
 
 The allocation screens show ledger records. Only `Verified` payments count toward confirmed allocations. Pending payments are shown as pending verification; rejected payments do not count. Each accepted record uses the server-calculated amount and the stage-price snapshot stored when it was submitted.
 
@@ -210,14 +231,14 @@ The allocation screens show ledger records. Only `Verified` payments count towar
 
 ### What must happen before claims are offered
 
-Mainnet claiming is a future capability and must not be described as available until it has been designed, implemented, audited, and announced. Before launch, the project must publish the official network and token contract, finalize the distribution/claim method and eligibility rules, reconcile verified investments, determine how an investor proves control of the destination wallet, and test the complete process. The current sender-wallet field is user-submitted information; it does not prove wallet ownership and must not automatically be treated as a verified claim destination.
+Mainnet claiming is a future capability and must not be described as available until it has been designed, implemented, audited, and announced. Before launch, the project must publish the official network and token contract, implement and audit the pool's SPHINCS+ validation against each stage-linked SPIF purchase, finalize eligibility and partial-claim rules, reconcile verified investments into the pool, and test the complete process. The current sender-wallet field is user-submitted information; it does not prove wallet ownership and must not automatically be treated as a verified claim destination.
 
 After a future claim feature is formally enabled, the intended investor journey is:
 
 1. The project announces the official mainnet network, token contract, claim method, and verified instructions through official Sphinx channels.
-2. The investor signs in to the existing portal account, reviews their final **Verified** allocation, and completes whatever destination-wallet ownership check the approved claim design requires.
-3. The investor uses the published claim or distribution flow for that verified amount. The exact action—such as an audited on-chain claim transaction or an operator-managed distribution—depends on the implementation that is approved for mainnet; neither exists in this codebase today.
-4. The portal records a claim/distribution result and transaction reference only after that workflow is implemented and confirmed. Investors verify receipt on the official block explorer.
+2. The investor signs in and reviews the final **Verified future SPX allocation for each purchase stage**.
+3. The investor uses USI to sign the claim request with the SPHINCS+ private key for the SPIF address linked to that purchase. The mainnet pool validates the proof against the purchase and stage, checks the remaining unclaimed amount, prevents replay, and distributes only the eligible SPX amount.
+4. The portal displays claimed and remaining amounts per stage only after it receives a confirmed result from the implemented mainnet pool. Investors verify receipt on the official block explorer.
 
 Until an official claim feature and announcement exist, do not send funds to a claim address, sign an unknown transaction, share a private key/seed phrase, or rely on unofficial claim links. The portal itself never holds wallet keys.
 
