@@ -102,51 +102,32 @@ The primary editor is `foundersphinx@gmail.com` (the non-secret `BLOG_ADMIN_EMAI
 ### Blog editor provisioning and publishing flow
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor Operator
-  actor Editor as Primary blog editor
-  actor Delegated as Delegated editor
-  participant Firebase as Firebase Auth
-  participant CMS as Blog Studio
-  participant Worker as Cloudflare Worker
-  participant D1 as Cloudflare D1
-
-  Editor->>Firebase: Sign in with Google and verified email
-  Firebase-->>Editor: Firebase ID token and UID
-  Editor->>CMS: Open /admin/blog before allowlist enrollment
-  CMS-->>Editor: Show UID and request one-time provisioning
-  Operator->>Operator: Run setup-token script bound to exact Firebase UID
-  Operator->>D1: Execute generated insert (only token hash and expiry stored)
-  Operator-->>Editor: Deliver raw single-use token out of band
-  Editor->>CMS: Submit ID token and setup token
-  CMS->>Worker: POST /api/admin/blog/bootstrap-primary
-  Worker->>Firebase: Verify token signature, issuer, audience, expiry, Google provider, email and account status
-  Worker->>D1: Match configured primary email, UID-bound token and unused state
-  Worker->>D1: Consume token; create primary blog_admins allowlist row
-  Worker-->>CMS: Start TOTP enrollment; no CMS admin session yet
-  Editor->>CMS: Confirm enrollment with first TOTP code
-  CMS->>Worker: Complete TOTP enrollment
-  Worker->>D1: Encrypt TOTP secret; store recovery-code hashes
-  Worker-->>Editor: Show recovery codes once
-
-  Note over Delegated,D1: Delegated editors are provisioned by the primary editor after the editor's Google sign-in.
-  Editor->>CMS: Add or revoke editor by Firebase UID/email
-  CMS->>Worker: Admin mutation with active TOTP session + CSRF
-  Worker->>D1: Check primary role and write allowlist/audit event
-
-  Delegated->>Firebase: Sign in with Google
-  Firebase-->>Delegated: Verified Firebase ID token
-  Delegated->>CMS: Authenticate and submit TOTP code
-  CMS->>Worker: Exchange identity and complete MFA
-  Worker->>D1: Require active blog_admins row; validate fresh, unused TOTP
-  Worker-->>CMS: Short-lived HttpOnly session + CSRF token
-  CMS->>Worker: Create/update/publish post with cookie + CSRF
-  Worker->>D1: Recheck editor role; sanitize HTML; write post and audit event
-  D1-->>CMS: Saved post status
-  CMS->>Worker: Public article request
-  Worker->>D1: Read published post
-  Worker-->>CMS: Sanitized published content
+flowchart TD
+  A[Primary editor signs in with verified Google account] --> B[Firebase supplies ID token and UID]
+  B --> C[Blog Studio displays UID before allowlist enrollment]
+  C --> D[Operator creates setup token bound to exact UID]
+  D --> E[(Operator inserts token hash and expiry into D1)]
+  D --> F[Operator delivers raw token out of band]
+  F --> G[Editor submits Firebase ID token and setup token]
+  G --> H[Worker validates token signature, issuer, audience, expiry, provider and account status]
+  H --> I{Primary email, UID and unused setup token match?}
+  I -->|No| J[Reject bootstrap]
+  I -->|Yes| K[(Consume token and create blog_admins primary row)]
+  K --> L[Worker starts TOTP enrollment; admin API remains unavailable]
+  L --> M[Editor confirms first TOTP code]
+  M --> N[(Encrypt TOTP secret and store recovery-code hashes)]
+  N --> O[Show recovery codes once]
+  O --> P[Primary editor adds or revokes delegated editor UID]
+  P --> Q[Worker checks primary role, TOTP session and CSRF]
+  Q --> R[(Write editor allowlist and audit event in D1)]
+  R --> S[Editor signs in with verified Google account and completes TOTP]
+  S --> T{Active blog_admins row and valid MFA?}
+  T -->|No| U[Reject; issue no admin session]
+  T -->|Yes| V[Create short-lived session and CSRF token]
+  V --> W[Editor submits create, edit or publish request]
+  W --> X[Worker rechecks role, session and CSRF; sanitizes HTML]
+  X --> Y[(Write post and audit event in D1)]
+  Y --> Z[Public request reads published post from D1]
 ```
 
 ICO fund-management administrators use a separate `users.role=admin` record, admin host and MFA enrollment. A person who needs both roles must be provisioned in both role systems and complete each system's MFA setup separately.

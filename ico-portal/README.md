@@ -28,49 +28,29 @@ The Worker also serves the existing website's static files from the repository r
 This sequence shows the boundary between Firebase identity, the D1 invite, and the portal's own session. Firebase account creation alone never grants portal access.
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor Admin as Fund administrator
-  actor Investor
-  participant UI as ICO portal
-  participant Firebase as Firebase Auth
-  participant Worker as Cloudflare Worker
-  participant D1 as D1
-
-  Admin->>UI: Invite normalized investor email
-  UI->>Worker: POST /api/admin/investors/invite (admin session, TOTP, CSRF)
-  Worker->>D1: Insert invited investor/user row
-  D1-->>Worker: Investor ID and invited status
-  Worker-->>Admin: Registration URL (email hint, no bearer secret)
-  Admin-->>Investor: Share invite URL manually
-  Investor->>UI: Register or choose Google sign-in
-  UI->>Firebase: Create/sign in account
-  Firebase-->>Investor: Verify email when required
-  Investor->>UI: Continue with verified Firebase account
-  UI->>Firebase: Obtain Firebase ID token
-  UI->>Worker: POST /api/auth/session with ID token
-  Worker->>Firebase: Verify signature/claims and account not disabled/revoked
-  Firebase-->>Worker: Valid identity, verified email, provider, UID
-  Worker->>D1: Find active invite by normalized email
-  D1-->>Worker: Invited row and UID binding state
-  alt First successful login
-    Worker->>D1: Atomically bind Firebase UID to invited row
-  else Existing binding
-    Worker->>D1: Require the same Firebase UID
-  end
-  alt Investor role with valid invite and matching UID
-    Worker->>D1: Store SHA-256 hash of random 30-minute session
-    Worker-->>UI: HttpOnly, Secure, SameSite=Strict session cookie + CSRF token
-  else Not an investor role
-    alt Admin role
-      Worker-->>UI: MFA challenge; no normal admin session yet
-    else No authorized role, wrong UID, or unverified/disabled/revoked identity
-      Worker-->>UI: Reject; issue no session
-    end
-  end
-  UI->>Worker: GET /api/auth/me and investor APIs with session cookie
-  Worker->>D1: Resolve session and scope records to investor ID
-  D1-->>UI: Only the authenticated investor's records
+flowchart TD
+  A[Administrator invites normalized email] --> B[Worker validates admin session, TOTP and CSRF]
+  B --> C[(D1 invited user and investor row)]
+  C --> D[Worker returns registration URL with email hint only]
+  D --> E[Admin shares URL manually]
+  E --> F[Investor registers with Firebase email/password or Google]
+  F --> G[Investor verifies email]
+  G --> H[Browser sends Firebase ID token to POST /api/auth/session]
+  H --> I[Worker validates JWT signature, issuer, audience, expiry and provider]
+  I --> J[Worker checks Firebase account is not disabled or revoked]
+  J --> K{Verified email and authorized D1 record?}
+  K -->|No| L[Reject and issue no session]
+  K -->|Yes, investor| M{UID unbound or matches stored UID?}
+  M -->|No| L
+  M -->|First login| N[Atomically bind Firebase UID to invited row]
+  M -->|Already bound| O[Keep existing UID binding]
+  N --> P[Create random 30-minute session; store SHA-256 hash in D1]
+  O --> P
+  P --> Q[Set HttpOnly Secure SameSite=Strict cookie and return CSRF token]
+  Q --> R[Browser calls investor APIs with cookie]
+  R --> S[Worker scopes D1 queries to authenticated investor ID]
+  K -->|Yes, fund-management admin| T[Return MFA challenge; no admin session yet]
+  T --> U[Admin must complete TOTP before Worker creates admin session]
 ```
 
 Sign-in accepts Firebase email/password or Google accounts under the Firebase Spark plan. The Worker, rather than browser state, enforces the D1 invite, UID binding, role and record ownership. Admin sign-in continues through the additional MFA sequence below.
@@ -102,45 +82,26 @@ USI strictly parses the challenge, displays and confirms its site domain, chain 
 The Worker API endpoints are `POST /api/investor/spif/challenge` and `POST /api/investor/spif/verify`; both require the investor session and CSRF header. Proof verification is unavailable until both verifier settings are configured. Set `SPIF_VERIFIER_URL` to the HTTPS endpoint and store `SPIF_VERIFIER_TOKEN` with `npx wrangler secret put SPIF_VERIFIER_TOKEN`; never put the token in checked-in variables or frontend code. The Worker blocks payment submission and hides treasury instructions until SPIF status is verified. Claims remain disabled, and `/api/claims` returns `403` regardless of address status until a separate claim implementation is built and explicitly enabled. The current verified allocation ledger remains an internal accounting record only.
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor Investor
-  participant Portal as ICO portal
-  participant Worker as Cloudflare Worker
-  participant D1 as D1
-  participant USI as USI desktop app
-  participant Verifier as Authenticated Go verifier
-
-  Investor->>USI: Create SPHINCS+ key pair locally
-  USI-->>Investor: Public SPIF address (private key stays local)
-  Investor->>Portal: Submit address and request proof challenge
-  Portal->>Worker: POST /api/investor/spif/challenge (session + CSRF)
-  Worker->>D1: Check address uniqueness; save unverified address and 15-minute challenge
-  D1-->>Worker: Challenge ID, nonce and expiry
-  Worker-->>Portal: Canonical challenge bound to site, chain, investor and address
-  Investor->>USI: Paste challenge
-  USI-->>Investor: Parse strictly; display bound fields and expiry
-  Investor->>USI: Confirm signing
-  USI-->>Investor: Sign exact UTF-8 challenge; return signature + public key only
-  Investor->>Portal: Submit proof
-  Portal->>Worker: POST /api/investor/spif/verify (session + CSRF)
-  Worker->>D1: Load exact challenge; require unused and unexpired
-  Worker->>Verifier: HTTPS proof request with bearer token
-  Verifier->>Verifier: Verify SPHINCS+ signature and derive address from public key
-  alt Verifier unavailable
-    Verifier--xWorker: Timeout or network error
-    Worker-->>Portal: Fail closed; leave address unverified and challenge retryable until expiry
-  else Verifier responds
-    alt Valid proof and derived address matches
-      Verifier-->>Worker: valid + canonical derived address
-      Worker->>D1: Consume challenge; mark address verified
-      Worker-->>Portal: Verified address
-    else Invalid proof or address mismatch
-      Verifier-->>Worker: Invalid
-      Worker->>D1: Consume completed invalid challenge; keep address unverified
-      Worker-->>Portal: Reject proof
-    end
-  end
+flowchart TD
+  A[Investor creates SPHINCS+ key pair in USI] --> B[USI displays public SPIF address; private key stays local]
+  B --> C[Investor submits address to portal]
+  C --> D[POST /api/investor/spif/challenge with session and CSRF]
+  D --> E[Worker checks address uniqueness]
+  E --> F[(D1 stores unverified address and 15-minute challenge)]
+  F --> G[Challenge binds site domain, chain ID, investor ID, address, nonce and expiry]
+  G --> H[Investor pastes exact challenge into USI]
+  H --> I[USI strictly parses and displays fields for confirmation]
+  I --> J[USI signs exact UTF-8 challenge; exports signature and public key]
+  J --> K[Investor submits proof to POST /api/investor/spif/verify]
+  K --> L[Worker checks session, CSRF, challenge unused and expiry]
+  L --> M[Worker calls HTTPS Go verifier with bearer token]
+  M --> N{Verifier available?}
+  N -->|No| O[Fail closed; address remains unverified; challenge retryable until expiry]
+  N -->|Yes| P[Verifier checks SPHINCS+ signature and derives address from public key]
+  P --> Q{Signature valid and derived address matches?}
+  Q -->|No| R[Consume completed invalid challenge; address remains unverified]
+  Q -->|Yes| S[(Consume challenge and mark address verified in D1)]
+  S --> T[Worker returns verified address to portal]
 ```
 
 The transaction signer does not use this ownership challenge format. The verifier is an external HTTPS service authenticated with `SPIF_VERIFIER_TOKEN`; no browser call reaches it directly.
@@ -230,18 +191,13 @@ The Worker never trusts a receiving address sent in a payment request. Receiving
 ### Claim endpoint: current behavior
 
 ```mermaid
-sequenceDiagram
-  actor Investor
-  participant Portal as ICO portal
-  participant Worker as Cloudflare Worker
-  participant D1 as D1 allocation ledger
-  Investor->>Portal: Open allocation or claim area
-  Portal->>Worker: Request allocations / POST /api/claims
-  Worker->>D1: Read only the signed-in investor's allocation records
-  D1-->>Portal: Internal ledger totals and statuses
-  Worker-->>Portal: Claim request returns 403; claiming is disabled
-  Note over Investor,Worker: No wallet signing, claim transaction, token transfer, or claim record exists in this release.
-  Note over D1: A Verified allocation is accounting data, not an on-chain balance or a distribution promise.
+flowchart TD
+  A[Investor opens allocation or claim area] --> B[Worker reads only this investor's D1 allocation records]
+  B --> C[Portal displays internal ledger totals and statuses]
+  A --> D[Portal sends POST /api/claims]
+  D --> E[Worker returns 403 because claiming is disabled]
+  E --> F[No wallet signing, claim transaction, token transfer or claim record]
+  C --> G[Verified allocation is internal accounting data only]
 ```
 
 The diagram above describes deployed behavior. Any future claim flow requires a separately designed and audited implementation; the current portal has no claim operation to complete.
@@ -308,47 +264,28 @@ The first administrator is provisioned with a one-time Worker endpoint; no defau
 #### ICO fund-management admin: first enrollment and later login
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  actor Operator
-  actor Admin as Fund-management admin
-  participant Script as Setup-token script
-  participant Firebase as Firebase Auth
-  participant Portal as adm.sphinxfnd.org
-  participant Worker as Cloudflare Worker
-  participant D1 as D1
-  participant Authenticator as Google Authenticator
-
-  Operator->>Script: Create ICO setup token for BOOTSTRAP_ADMIN_EMAIL
-  Script-->>Operator: Raw single-use token + D1 insert command (token hash stored)
-  Operator->>D1: Insert expiring token hash
-  Operator-->>Admin: Deliver raw token out of band
-  Admin->>Firebase: Sign in with verified, active Firebase account
-  Firebase-->>Admin: Firebase ID token
-  Admin->>Portal: Open /login?bootstrap=1 and enter setup token
-  Portal->>Worker: Exchange ID token / begin bootstrap
-  Worker->>Firebase: Verify JWT, provider, email and account status
-  Worker->>D1: Match configured email and consume setup token once
-  Worker-->>Portal: One-time TOTP secret and local enrollment data
-  Portal-->>Authenticator: Admin scans locally generated QR or enters key
-  Admin->>Portal: Enter current six-digit code
-  Portal->>Worker: Confirm TOTP enrollment
-  Worker->>D1: Activate encrypted TOTP secret; save recovery-code hashes and admin role
-  Worker-->>Admin: Show recovery codes once
-
-  Note over Admin,D1: Later sign-in
-  Admin->>Firebase: Verified Firebase sign-in
-  Admin->>Portal: Submit Firebase ID token
-  Portal->>Worker: Exchange token
-  Worker->>Firebase: Verify token and reject revoked/disabled account
-  Worker->>D1: Require active users.role=admin and enrolled TOTP
-  Worker-->>Portal: Short-lived MFA challenge; no admin API session yet
-  Admin->>Portal: Submit current TOTP code
-  Portal->>Worker: POST TOTP challenge response
-  Worker->>D1: Check code is valid and not reused; create hashed 30-minute session
-  Worker-->>Portal: HttpOnly, Secure, SameSite=Strict session + CSRF token
-  Portal->>Worker: Admin API call with cookie and CSRF token
-  Worker->>D1: Recheck admin role, session, origin and CSRF
+flowchart TD
+  A[Operator runs setup-token script for BOOTSTRAP_ADMIN_EMAIL] --> B[Script emits raw single-use token and D1 insert command]
+  B --> C[(Operator inserts only token hash and expiry into D1)]
+  B --> D[Operator delivers raw token out of band]
+  D --> E[Admin signs in to Firebase with verified, active account]
+  E --> F[Admin opens adm.sphinxfnd.org/login?bootstrap=1]
+  F --> G[Worker validates Firebase token, configured email and unused setup token]
+  G --> H[Worker starts TOTP enrollment and returns one-time secret]
+  H --> I[Admin scans local QR or enters key in Google Authenticator]
+  I --> J[Admin submits first six-digit TOTP code]
+  J --> K{Code valid?}
+  K -->|No| H
+  K -->|Yes| L[(D1 stores encrypted TOTP secret, recovery-code hashes and admin role)]
+  L --> M[Worker displays recovery codes once]
+  M --> N[Later login: Firebase token validation and D1 admin-role check]
+  N --> O[Worker issues short-lived MFA challenge]
+  O --> P[Admin submits fresh TOTP code]
+  P --> Q{Code valid and unused?}
+  Q -->|No| P
+  Q -->|Yes| R[(Worker stores hashed 30-minute session in D1)]
+  R --> S[Worker sets HttpOnly Secure SameSite=Strict cookie and CSRF token]
+  S --> T[Admin API calls require session, role, origin and CSRF checks]
 ```
 
 The setup token is not an administrator password. Only its hash is stored in D1; the token is single-use and expires. Admin APIs remain unavailable until TOTP is confirmed and the Worker issues its session. The blog editor has its own allowlist and separate setup sequence, shown in the [root README](../README.md#blog-administration-firebase-sign-in-worker-totp-and-d1).
