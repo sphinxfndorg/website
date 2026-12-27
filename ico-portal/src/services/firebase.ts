@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
-  signInWithRedirect,
+  signInWithPopup,
   getRedirectResult,
   sendEmailVerification,
   signOut,
@@ -23,7 +23,7 @@ export async function beginGoogleSignIn(loginHint?: string) {
       ? { prompt: 'select_account', login_hint: trimmed }
       : { prompt: 'select_account' }
   );
-  await signInWithRedirect(firebaseAuth, googleProvider);
+  return signInWithPopup(firebaseAuth, googleProvider);
 }
 export async function resolveGoogleRedirect() { return getRedirectResult(firebaseAuth); }
 export async function sendVerificationEmail(user: User) { await sendEmailVerification(user); }

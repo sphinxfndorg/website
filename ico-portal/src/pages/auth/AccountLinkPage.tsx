@@ -21,18 +21,22 @@ export function AccountLinkPage() {
   const [busy, setBusy] = useState(false);
   const [googleIdentity, setGoogleIdentity] = useState<{ idToken: string; email: string } | null>(null);
 
+  const acceptGoogleUser = async (user: import('firebase/auth').User) => {
+    if (!(await refreshVerified(user))) {
+      await sendVerificationEmail(user);
+      setNotice('Please verify your Google account email, then continue again.');
+      return;
+    }
+    const idToken = await firebaseIdToken(user);
+    setGoogleIdentity({ idToken, email: user.email || '' });
+  };
+
   useEffect(() => {
     let alive = true;
     resolveGoogleRedirect()
       .then(async (result) => {
         if (!alive || !result?.user) return;
-        if (!(await refreshVerified(result.user))) {
-          await sendVerificationEmail(result.user);
-          if (alive) setNotice('Please verify your Google account email, then continue again.');
-          return;
-        }
-        const idToken = await firebaseIdToken(result.user);
-        if (alive) setGoogleIdentity({ idToken, email: result.user.email || '' });
+        await acceptGoogleUser(result.user);
       })
       .catch((cause) => {
         if (alive) setError(cause instanceof Error ? cause.message : 'Unable to verify Google sign-in.');
@@ -44,11 +48,14 @@ export function AccountLinkPage() {
 
   const handleGoogleRegister = async () => {
     setError('');
+    setNotice('');
     setBusy(true);
     try {
-      await beginGoogleSignIn();
+      const result = await beginGoogleSignIn();
+      await acceptGoogleUser(result.user);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to start Google sign-in.');
+    } finally {
       setBusy(false);
     }
   };
@@ -61,7 +68,7 @@ export function AccountLinkPage() {
   };
 
   return (
-    <main className="relative isolate min-h-[calc(100vh-72px)] flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
+    <main className="relative isolate min-h-[calc(100vh-64px)] flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
       <div aria-hidden="true" className="bg-protocol-grid pointer-events-none absolute inset-0 opacity-60" />
 
       <div className="relative w-full max-w-[1280px] grid grid-cols-1 lg:grid-cols-12 rounded-[28px] border border-slate-800/90 bg-[#0d1018] shadow-2xl overflow-hidden">

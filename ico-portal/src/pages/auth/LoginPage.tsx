@@ -124,6 +124,20 @@ export function LoginPage() {
     await finishLogin(idToken, user.email || '');
   };
 
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const result = await beginGoogleSignIn(activeAdmin ? 'foundersphinx@gmail.com' : undefined);
+      await acceptFirebaseUser(result.user);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     let alive = true;
     resolveGoogleRedirect()
@@ -191,7 +205,7 @@ export function LoginPage() {
   };
 
   return (
-    <main className="relative isolate min-h-[calc(100vh-72px)] flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
+    <main className="relative isolate min-h-[calc(100vh-64px)] flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
       <div aria-hidden="true" className="bg-protocol-grid pointer-events-none absolute inset-0 opacity-60" />
 
       <div className="relative w-full max-w-[1280px] grid grid-cols-1 lg:grid-cols-12 rounded-[28px] border border-slate-800/90 bg-[#0d1018] shadow-2xl overflow-hidden">
@@ -283,9 +297,7 @@ export function LoginPage() {
               userEmail={setupAuth.email}
               onSignInAgain={() => {
                 setSetupAuth(null);
-                void beginGoogleSignIn(activeAdmin ? 'foundersphinx@gmail.com' : undefined).catch((e) =>
-                  setError(e.message)
-                );
+                void handleGoogleSignIn();
               }}
               onComplete={finishSetupLogin}
               onCancel={() => {
@@ -328,14 +340,10 @@ export function LoginPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  void beginGoogleSignIn(activeAdmin ? 'foundersphinx@gmail.com' : undefined).catch((e) =>
-                    setError(e.message)
-                  )
-                }
+                onClick={() => void handleGoogleSignIn()}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 px-5 text-sm font-bold text-slate-950 hover:bg-cyan-200 disabled:opacity-60 transition-colors cursor-pointer"
               >
-                <span>Continue with Google</span>
+                <span>{busy ? 'Waiting for Google…' : 'Continue with Google'}</span>
                 <ArrowUpRight className="w-4 h-4" />
               </button>
 
