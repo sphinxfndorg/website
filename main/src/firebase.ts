@@ -8,7 +8,7 @@ const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY?.trim();
 if (appCheckSiteKey) {
   initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey), isTokenAutoRefreshEnabled: true });
 } else if (import.meta.env.PROD) {
-  console.warn('[AI Studio] Firebase App Check site key is not configured; App Check is disabled.');
+  console.warn('[App Check] Firebase App Check site key is not configured; App Check is disabled.');
 }
 
 export const auth = getAuth(app);
