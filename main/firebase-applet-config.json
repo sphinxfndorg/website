@@ -1,12 +1,10 @@
 {
-  "projectId": "gen-lang-client-0480054117",
-  "appId": "1:534830675381:web:97321eacb548ff3f10d5fc",
-  "apiKey": "AIzaSyBND8QgLbjLBuYpbsvbZCSB7O1BvnLHWaY",
-  "authDomain": "gen-lang-client-0480054117.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-finalsphinxwebsi-b4616fee-14d2-4f22-9b40-c9a0948ee5f9",
-  "storageBucket": "gen-lang-client-0480054117.firebasestorage.app",
-  "messagingSenderId": "534830675381",
-  "measurementId": "",
-  "oAuthClientId": "534830675381-jc0e0qk1bl24klenfrjl1l8c3i2m00u6.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "sphinx-fnd",
+  "appId": "1:448154517296:web:fca26ff0fc2077f28f52f5",
+  "apiKey": "AIzaSyCAaMDLQ0WsSPew6UWHo3KSS4yG8mvf3ls",
+  "authDomain": "sphinx-fnd.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "sphinx-fnd.firebasestorage.app",
+  "messagingSenderId": "448154517296",
+  "measurementId": "G-B8V95LVTRH"
 }
