@@ -16,7 +16,7 @@ export const SPHINX_LINKS = {
   whitepaper: 'https://whitepaper.sphinxfnd.org',
   explorer: 'https://blocks.sphinxfnd.org',
   foundation: 'https://foundation.sphinxfnd.org',
-  portal: 'https://spx.sphinxfnd.org/',
+  portal: 'https://investor.sphinxfnd.org/',
   githubOrg: 'https://github.com/sphinxfndorg/',
   githubRepo: 'https://github.com/sphinxfndorg/protocol',
   githubIssues: 'https://github.com/sphinxfndorg/protocol/issues',

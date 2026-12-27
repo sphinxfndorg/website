@@ -1,147 +1,196 @@
-# Sphinx Foundation website
+# Sphinx Foundation Website & SPX ICO Platform
 
-The public site at `https://sphinxfnd.org` is built from [`main/`](main/), a React, TypeScript, and Vite application. The repository also contains the ICO portal, Cloudflare Worker API, and the foundation, explorer, and whitepaper subdomain sites.
+The public website (`https://sphinxfnd.org`) is built from [`main/`](main/) using ReactTypeScriptand Vite. This repository contains two backends:
 
-## Project layout
+1. **Production backend — Cloudflare Worker (`worker/main.js`) + D1 (`sphinx-ico-portal`)**configured in `wrangler.json` with **`PAYMENTS_ENABLED="false"`**. Serves `sphinxfnd.org``foundation.sphinxfnd.org``blocks.sphinxfnd.org``whitepaper.sphinxfnd.org``investor.sphinxfnd.org`and `treasury.sphinxfnd.org`plus the standalone `ico-portal/` frontend.
+2. **Express backend (`main/server.ts`)** — development/preview server with hardened authdurable file-backed auth + ICO storage (`SPHINX_AUTH_STORAGE=file` by default)multi-asset watch-only `xpub` checkoutand the 2-approval 24-hour treasury timelock. **Express money and login routes (`/api/auth/hardened` and `/api/ico`) are disabled in production** (`NODE_ENV=production` returns `503 EXPRESS_PORTAL_DISABLED_IN_PRODUCTION`) unless `ENABLE_EXPRESS_PORTAL_API=true` is explicitly set.
 
-- `main/` — primary website source, page routes, Firebase sign-in, D1 backed blog administration, and legacy Firestore rules.
-- `ico-portal/` — investor and administrator portal source.
-- `worker/` — Cloudflare Worker routes for portal APIs and subdomain sites.
-- `migrations/` — Cloudflare D1 schema migrations for the portal.
-- `blocks/`, `fnd/`, `wp/` — explorer, foundation, and whitepaper site sources.
-- `dist/` — assembled static assets served by the Cloudflare Worker; generated during build and not edited by hand.
+> **Pre-launch notice:** `PAYMENTS_ENABLED` is `"false"` in both production and staging Worker configs. **No treasury addresses or xpubs exist yet** — zero sampleplaceholderor test addresses are used in production. Both Worker and UI show **"Not yet available"** for any asset or network without a configured treasury and reject quotes and orders for it (`403` while `PAYMENTS_ENABLED="false"``503 TREASURY_NOT_CONFIGURED` when treasury is unset). All seller pools are **blank (`[]`)**and **no batch can open** (`409 SELLER_POOLS_REQUIRED` in both Express and Worker). Claiming is disabled on both backends.
 
-## Technical stack and architecture
+## Feature Status Matrix (Verified Against Current Code)
 
-The site is built as two browser applications plus a JavaScript edge Worker. The Worker serves the built files, routes API requests, verifies identity and roles, and reads or writes application data in Cloudflare D1. Firebase is used for sign-in and the main site's App Check; it is not the application database.
+Every cell below was checked directly against the current repository code and test files:
 
-| Layer | Technologies | What it does |
+| Feature | Worker (`worker/`) | Express (`main/server/`) | Live in production | Tested |
+| --- | --- | --- | --- | --- |
+| **Argon2id passphrase & recovery-code hashing** | **No — cannot reliably run on Workers** (`19 MiB` RAM / `~145 ms` local Node exceeds Free `10 ms` CPU capdynamic `WebAssembly.compile()` blockedconcurrent isolate memory risk). Worker hashes investor 128-bit passphrases and investor/admin 80-bit recovery codes with **salted `HMAC-SHA-256` using secret Worker pepper** (`AUTH_PEPPER` + `AUTH_PEPPER_VERSION`). | Yes (`hash-wasm` Argon2id in `main/server/crypto/hashes.ts` & `hardenedAuthStore.ts`) | No (Express auth disabled in prod) | Yes — `worker/portal.test.mjs``main/test/hardened-auth.test.ts`& `stress-hardening.test.ts` (pass) |
+| **Investor registration & login (Google + 128-bit passphrase + TOTP + 10 × 80-bit codes)** | **Yes** (`worker/investor-auth.js` + `worker/auth-crypto.js`migration `0007_investor_mfa_and_peppered_codes.sql`strict 4-step register / 3-step login state machineGoogle-onlyprogressive D1 lockoutTOTP replay guardlegacy sessions blocked) | Yes (Expressdisabled in prod) | Not live-verified from this container (migrations `0007`–`0008` + `AUTH_PEPPER` secret not yet applied remotely) | **Yes** — full step-orderrotationlockoutlegacy-blockand 48h-hold tests (`worker/portal.test.mjs``worker/ops-readiness.test.mjs`61/61 PASS) |
+| **WebAuthn passkey / hardware key** | **Yes** (`worker/governance.js`pure Web Crypto ES256/RS256D1 `webauthn_credentials` & single-use `webauthn_challenges``OWNER_REQUIRE_PASSKEY``signCount` regression check) | Yes (`/webauthn/*``webauthnService.ts``OWNER_REQUIRE_PASSKEY` default on) | Not live-verified from this container (migrations `0006`–`0007` not yet applied remotely) | **Yes (Worker)** — full ES256 P-256 registration + assertion ceremony + enforcement test (`worker/portal.test.mjs`). Express: gate & persistence only. |
+| **48-hour lost-factor hold** | **Yes** (`worker/governance.js` + `worker/investor-auth.js`D1 `recovery_holds`owner review + 48h timer required; clears sessions/credentials/codes forcing full re-enrollment) | Yes (`LOST_FACTOR_HOLD_MS` in `hardenedAuthStore.ts`owner review required) | Not live-verified from this container (migrations `0006`–`0007` not yet applied remotely) | Yes — `worker/portal.test.mjs` & `hardened-auth.test.ts` |
+| **2-approval 24-hour treasury timelock** | **Yes** (`worker/governance.js`D1 `treasury_proposals`2 distinct emails from `TREASURY_APPROVER_EMAILS` + 24h elapsed; direct `PUT /api/admin/config` wallet/contract/xpub mutation returns `409 TREASURY_TIMELOCK_REQUIRED`) | Yes (`TREASURY_TIMELOCK_MS`direct `PUT /owner/treasury` returns `409 TREASURY_TIMELOCK_REQUIRED`) | Not live-verified from this container (migrations `0006`–`0007` not yet applied remotely) | Yes — `worker/portal.test.mjs``ico-security.test.ts` & `stress-hardening.test.ts` |
+| **Durable restart persistence** | Yes (Cloudflare D1 SQLitemigrations `0001`–`0007`) | Yes (atomic `0600` JSON files in `SPHINX_DATA_DIR`: `auth-store.json` + `ico-ledger.json`; prod fails closed without `AUTH_KEY_ENCRYPTION_SECRET`) | Worker D1 configured in `wrangler.json` (not live-verified from this container); Express disabled in prod | Yes — real subprocess restart test in `audit-requirements.test.ts` + D1 unit tests in `worker/portal.test.mjs` |
+| **BTC checkout (`Bitcoin (Native SegWit)`)** | **Yes** (`worker/ico-checkout.js`atomic D1 counter `ico_derivation_counters``ico_used_deposit_addresses``ico_credited_outputs`15m quote lock3 confsblock-hash reorg holdHTTPS `mempool.space`/`blockstream.info` verifier) | Yes (watch-only `xpub` derivationBigInt math`btcWatcher.ts`) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Mocked unit & HTTP route tests (`worker/portal.test.mjs`). **No funded testnet deposit txid tested.** |
+| **ETH checkout (`Ethereum (ETH)`)** | **Yes** (`worker/ico-checkout.js`atomic D1 indexsingle-credit output lock12 confsblock-hash reorg holdJSON-RPC verifier) | Yes (watch-only `xpub` derivationBigInt math`verifyEvmDepositOnChain`) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Mocked unit & HTTP route tests (`worker/portal.test.mjs``audit-requirements.test.ts`). **No funded testnet deposit txid tested.** |
+| **ZEC checkout (`Zcash (Transparent)`)** | **Yes** (`worker/ico-checkout.js``t1`/`tm`dual-source independent HTTPS verifiergap limit `20`10 confsreorg/disagreement hold) | Yes (watch-only `xpub` `t1`/`tm`dual-source `verifyZecDepositOnChain`gap limit `20`) | No (`PAYMENTS_ENABLED="false"`; no xpub set; no live ZEC explorer URLs configured) | Mocked unit & dual-source disagreement tests (`worker/portal.test.mjs``audit-requirements.test.ts`). **No funded testnet deposit txid tested.** |
+| **USDT — Ethereum (ERC-206d)** | **Yes** (`worker/ico-checkout.js` watch-only `xpub` + verified contract + JSON-RPC verifier; legacy manual review also retained) | Yes (watch-only `xpub`verified contract`verifyEvmDepositOnChain`) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Worker route tests (`portal.test.mjs`) + Express mocked RPC. **No funded testnet deposit txid tested.** |
+| **USDT — Arbitrum One (6d)** | **Yes** (`worker/ico-checkout.js`20 confsverified contractJSON-RPC verifier) | Yes (watch-only `xpub`verified contract`verifyEvmDepositOnChain`) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Worker route tests (`portal.test.mjs`) + Express mocked/route tests. **No funded testnet deposit txid tested.** |
+| **USDT — BNB Smart Chain (BEP-2018d)** | **Yes** (`worker/ico-checkout.js`**18 decimals**15 confsverified contractJSON-RPC verifier) | Yes (watch-only `xpub`18-decimal BigInt mathverified contract) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Worker 18d route tests (`portal.test.mjs`) + Express mocked RPC. **No funded testnet deposit txid tested.** |
+| **USDT — Polygon (POS6d)** | **Yes** (`worker/ico-checkout.js`32 confsverified contractJSON-RPC verifier) | Yes (watch-only `xpub`verified contract`verifyEvmDepositOnChain`) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Worker route tests (`portal.test.mjs`) + Express config/route tests. **No funded testnet deposit txid tested.** |
+| **USDT — TRON (TRC-206d)** | **Yes** (`worker/ico-checkout.js`Base58Check contractsolidified depth ≥ 19 verifier) | Yes (watch-only `xpub`Base58Check contract`verifyTronDepositOnChain` solidified depth ≥ 19) | No (`PAYMENTS_ENABLED="false"`; no xpub set; Express disabled in prod) | Worker route tests (`portal.test.mjs`) + Express mocked TronGrid. **No funded testnet deposit txid tested.** |
+| **Investor & Owner dashboards** | Yes (`ico-portal/` via Worker `/api/portal``/api/investor/orders`& `/api/admin/*`) | Yes (`main/src/components/ico/InvestorIcoDashboard.tsx` & `OwnerIcoDashboard.tsx`) | Worker/D1 routes configured in `wrangler.json` (not live-verified from this container); Express disabled in prod | Worker API tests (`portal.test.mjs`)Express API testsTypeScript lint |
+| **Public treasury diagram** | Yes (`/api/public/treasury`zero PIIcovers all 8 routes across BTC/ZEC/ETH/USDT) | Yes (`/api/ico/public/treasury` & `/api/public/treasury`zero PII) | Worker route configured in `wrangler.json` (not live-verified from this container) | Yes — `worker/portal.test.mjs``ico-security.test.ts``stress-hardening.test.ts` |
+| **Batch opening with blank seller pools** | Blocked (`409 SELLER_POOLS_REQUIRED` in `PUT /api/admin/stages` **and** `POST /api/investor/quote`) | Blocked (`409 SELLER_POOLS_REQUIRED` in `PATCH /owner/batches/:batchId`quotes/ordersand disk reload guard) | Blocked (seller pools are `[]`) | Yes — `worker/portal.test.mjs``hardened-auth.test.ts``ico-security.test.ts``stress-hardening.test.ts``audit-requirements.test.ts` |
+| **Post-mainnet SPX claiming** | Disabled (`403` on `/api/claims` & `/api/claims/*`) | Disabled by default (`mainnetLaunched: false``claimEnabled: false`; returns `403`) | No (disabled) | Yes — Worker route check; Express pre-mainnet `403` & simulated claim lifecycle |
+| **SPHINCS+ login verification** | **Not used in login** (optional external `/api/investor/spif/verify` fails closed `503` without `SPIF_VERIFIER_URL`/`SPIF_VERIFIER_TOKEN`) | **Not used in login** (`/investor/bind-key` checks format + fresh TOTP only and returns `sphincsProofStatus: 'planned_not_live'`) | No | Worker unconfigured fail-closed test (`portal.test.mjs`) |
+
+> **Verification & staging limits:** This container has no Cloudflare credentials and no funded testnet wallets. **Zero funded testnet deposit transactions have been executed or verified yet (no BTC/ETH/ZEC/USDT testnet txids exist).** Real-wallet `xpub` address matching is **still pending** — keep `PAYMENTS_ENABLED="false"` until each watch-only `xpub` is verified against the owner's real wallet using `scripts/verify-xpub-addresses.mjs`migration `0006` is applied to stagingand funded testnet deposits are verified on staging.
+
+## Cloudflare Workers Runtime Limits Check
+
+| Metric | Measured / Designed | Workers Free Limit | Workers Paid Limit | Status |
+| --- | --- | --- | --- | --- |
+| **Bundle upload size (gzip)** | `928.22 KiB` raw / **`200.83 KiB` gzip** (prod & staging) | `3 MiB` gzip | `10 MiB` gzip | Pass |
+| **HD `xpub` derivation CPU** | `~14.05 ms` (local Node`@scure/bip32` + `@noble/curves`) | `10 ms` CPU | `30 s` CPU | **Requires Workers Paid** (may exceed Free 10 ms CPU) |
+| **Subrequests per quote** | `1` (live USD price feed) | `50` | `1,000` | Pass |
+| **Subrequests per verify** | `2` (BTCTRONZEC dual-source) or `3` (EVM JSON-RPC) | `50` | `1,000` | Pass |
+| **Outbound HTTP timeout** | `8 s` (`AbortSignal.timeout(8_000)`)`redirect: 'error'`public HTTPS only | `50 s` wall (idle ok) | `50 s` wall | Pass |
+| **Argon2id (`m=19456t=2p=1`)** | `~145.54 ms` + `19 MiB` RAM + dynamic WASM | `10 ms` CPUno dynamic WASM | `128 MB` isolate RAMno dynamic WASM | **Cannot run reliably on Workers** (stays Express-only / Firebase Auth on Workers) |
+
+## Project Layout
+
+- `main/` — Primary public websiteReact routesFirebase client authenticationInvestor & Owner ICO dashboards (`main/src/components/ico/`)public treasury panel (`LiveTreasuryDiagram.tsx`)and read-only legacy Firestore rules (`main/firestore.rules`).
+- `main/server/` — Express backend (`main/server.ts`disabled in production unless `ENABLE_EXPRESS_PORTAL_API=true`) with durable file-backed auth + ICO storesArgon2id/TOTP/WebAuthn auth48-hour lost-factor recovery holdsmulti-asset watch-only `xpub` checkoutand 2-approval 24-hour treasury timelock.
+- `ico-portal/` — Standalone React portal served on `investor.sphinxfnd.org` and `treasury.sphinxfnd.org` through the Cloudflare Worker.
+- `worker/` — Production Cloudflare Worker serving `/api/*`host-based routinginvestor MFA state machine (`investor-auth.js``auth-crypto.js`)admin TOTP/80-bit recovery codes (`admin-mfa.js`)operational monitoring/alerts/kill-switch/fail-closed startup checks (`ops.js`)D1-backed portal auth/data (`portal-data.js`)watch-only multi-asset checkout (`ico-checkout.js`)governance timelock/recovery holds/WebAuthn passkeys (`governance.js`)blog CMSand static bundles.
+- `migrations/` — Cloudflare D1 SQLite migrations (`0001_portal_auth.sql` through `0008_ops_alerts_and_kill_switch.sql`).
+- `scripts/` — BuildintegritymigrationMFA bootstrapand read-only `xpub` verification helper (`scripts/verify-xpub-addresses.mjs`).
+- `shared/` — Shared HTML sanitization helpers.
+- `blocks/``fnd/``wp/` — Static explorerfoundationand whitepaper sub-sites.
+
+## SPX Sale Batches & Seller Pools
+
+Default batches begin in `Draft` (Express) / disabled (Worker D1 seed). Only one batch may be `Open` at a timeand price is locked as soon as a batch opens. **All seller pools are blank (`[]`)and no batch or quote can open until approved seller allocations matching the batch cap are configured** (`409 SELLER_POOLS_REQUIRED`).
+
+| Batch | ID | Price / SPX | Cap (SPX) | Full-Sellout Raise | Seller Pool Breakdown |
+| --- | --- | ---: | ---: | ---: | --- |
+| Batch 1 — Angel | `angel` | `$0.06` (`60000` micro-USD) | `200,000,000` | `$12,000,000` | **Blank (`[]`) — batch cannot open** |
+| Batch 2 — Private | `private` | `$0.24` (`240000` micro-USD) | `250,000,000` | `$60,000,000` | **Blank (`[]`) — batch cannot open** |
+| Batch 3 — Public | `public` | `$0.528` (`528000` micro-USD) | `300,000,000` | `$158,400,000` | **Blank (`[]`) — batch cannot open** |
+| **Total** | — | — | **`750,000,000`** | **`$230,400,000`** | SPHINX Foundation Reserve (`300M`) excluded from sales |
+
+### Unresolved Supply Mismatches (No Numbers Changed)
+
+The following mismatches exist in the current repository files and remain **unresolved** pending written owner approval. No fix has been chosen or applied:
+
+- **Mismatch A (200M Genesis total gap):** `main/src/data/tokenomics.ts` declares `genesisSupplyFormatted: '1,240,000,000 SPX'`but its listed `GENESIS_ALLOCATIONS` entries sum to **`1,040,000,000 SPX`** (`300M + 200M + 200M + 95M + 90M + 90M + 35M + 30M`). By contrast`fnd/index.html` lists an extra **`200,000,000 SPX`** `Reserve / Unsold` rowbringing its total to `1,240,000,000 SPX`.
+- **Mismatch B (100M batch-cap vs sellable-pool shortfall):** The 3 batch caps in `main/src/data/tokenomics.ts``main/server/ico/icoStore.ts`and `migrations/0001_portal_auth.sql` sum to **`750,000,000 SPX`** (`200M + 250M + 300M`)while the 6 sellable pools in `SELLER_POOL_CATALOG` / `SELLER_GENESIS_SPX` sum to **`650,000,000 SPX`** (`30M + 95M + 200M + 90M + 35M + 200M`). In addition`public_ico_pool` is `200,000,000 SPX` while Batch 3's cap is `300,000,000 SPX`.
+- **Mismatch C (conflicting round totals in `fnd/index.html`):** `fnd/index.html` states `200,000,000 SPX` sold in rounds (`Angel 30M @ $0.06` + `Private 70M @ $0.24` + `Public 100M @ $0.36` = `$50.4M`)which conflicts with the 3-batch caps (`750M`) and Batch 3 price (`$0.528`).
+
+## Accepted AssetsNetworksContractsDecimals & Confirmations
+
+Configured in both `worker/ico-checkout.js` (production Worker + D1) and `main/server/ico/assetConfig.ts` (Expressdisabled in prod).
+
+| Asset | Network | Decimals | Verified Mainnet Contract | Address Format (`xpub`) | Min Confs | Reorg & Source Rule |
+| --- | --- | ---: | --- | --- | ---: | --- |
+| **BTC** | `Bitcoin (Native SegWit)` | `8` | Native BTC (`null`) | `bc1q...` / `tb1q...` | `3` | Hold/revoke below `3` confs or block hash change. |
+| **ZEC** | `Zcash (Transparent)` | `8` | Native ZEC (`null`) | `t1...` / `tm...` (publicly visible) | `10` | Hold/revoke below `10` confs or source disagreement; requires **2 independent HTTPS sources** (`ZEC_EXPLORER_PRIMARY_URL` + `ZEC_EXPLORER_SECONDARY_URL`). Gap limit: `20`. |
+| **ETH** | `Ethereum (ETH)` | `18` | Native ETH (`null`) | `0x...` | `12` | Hold/revoke below `12` confs or block hash change. |
+| **USDT** | `Ethereum (ERC-20)` | `6` | `0xdAC17F958D2ee523a2206206994597C13D831ec7` | `0x...` | `12` | Hold/revoke below `12` confs or block hash change. |
+| **USDT** | `Arbitrum One` | `6` | `0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9` | `0x...` | `20` | Hold/revoke below `20` confs or block hash change. |
+| **USDT** | `BNB Smart Chain (BEP-20)` | **`18`** | `0x55d398326f99059fF775485246999027B3197955` | `0x...` | `15` | **18 decimals** (Binance-Peg BSC USDT). Hold/revoke below `15` confs or block hash change. |
+| **USDT** | `Polygon (POS)` | `6` | `0xc2132D05D31c914a87C6611C10748AEb04B58e8F` | `0x...` | `32` | Hold/revoke below `32` confs or block hash change. |
+| **USDT** | `TRON (TRC-20)` | `6` | `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t` | `T...` | `19` | Hold/revoke below `19` solidified confs (case-sensitive Base58Check contract). |
+
+> **No treasury addresses or xpubs exist yet:** Zero sampleplaceholderor test addresses are configured in production. Unconfigured assets and networks display **"Not yet available"** and reject quotes and orders (`403` when `PAYMENTS_ENABLED="false"``503 TREASURY_NOT_CONFIGURED` when treasury/xpub is missing).
+
+### Watch-Only `xpub` Settings & Production Worker Support
+
+| Setting Name | Asset / Network(s) | Where Configured | Supported by Production Worker (`worker/`)? |
+| --- | --- | --- | --- |
+| `BTC_WATCH_ONLY_XPUB` | Bitcoin (`BTC` Native SegWit) | Worker secret/var or D1 `btcWatchXpub` via 2-approval 24h timelock | **Yes** (`worker/ico-checkout.js``m/0/{index}` P2WPKH) — not yet set |
+| `ZEC_WATCH_ONLY_XPUB` | Zcash (`ZEC` Transparent) | Worker secret/var or D1 `zecWatchXpub` via 2-approval 24h timelock | **Yes** (`worker/ico-checkout.js``m/0/{index}` `t1`/`tm`) — not yet set |
+| `EVM_WATCH_ONLY_XPUB` | Ethereum (`ETH`)USDT (ERC-20Arbitrum OneBSC BEP-20 18dPolygon POS) | Worker secret/var or D1 `evmWatchXpub` via 2-approval 24h timelock | **Yes** (`worker/ico-checkout.js``m/0/{index}` `0x...`) — not yet set |
+| `TRON_WATCH_ONLY_XPUB` | USDT (`TRC-20`) | Worker secret/var or D1 `tronWatchXpub` via 2-approval 24h timelock | **Yes** (`worker/ico-checkout.js``m/0/{index}` `T...`) — not yet set |
+
+> **Real-wallet `xpub` verification pending:** Run `node scripts/verify-xpub-addresses.mjs --btc <xpub> --zec <xpub> --evm <xpub> --tron <xpub> --count 5` locally with watch-only extended public keys (never private keys) and confirm derived `m/0/0..4` addresses match your real wallet before enabling payments.
+
+## Purchase Calculation Math (8-Decimal BigInt)
+
+- Formula (rounded down to `10^8` SPX units): `spxUnits = floor(amountUnits * rateUsdMicro * 10^8 / (10^assetDecimals * priceUsdMicro))`.
+- `priceUsdMicro` is `60000n` (Batch 1)`240000n` (Batch 2)or `528000n` (Batch 3).
+- Stale/unhealthy price feeds older than 5 minutes (`MAX_PRICE_FEED_AGE_MS`) fail closed with `503 PRICE_FEED_STALE`.
+
+> **Examples only:** The **BTC = $49,800****ETH = $1,600**and **ZEC = $800** rates below are **examples only**not live quotes or guaranteed sale rates.
+
+| Scenario | Batch 1 (`$0.06`) | Batch 2 (`$0.24`) | Batch 3 (`$0.528`) |
+| --- | ---: | ---: | ---: |
+| **1 BTC at $49,800 (example only)** | `830000` SPX | `207500` SPX | `94318.18181818` SPX |
+| **1 ETH at $1,600 (example only)** | `26666.66666666` SPX | `6666.66666666` SPX | `3030.30303030` SPX |
+| **1 ZEC at $800 (example only)** | `13333.33333333` SPX | `3333.33333333` SPX | `1515.15151515` SPX |
+| **1,000 USDT at $1.00 (6d EVM/TRON & 18d BSC)** | `16666.66666666` SPX | `4166.66666666` SPX | `1893.93939393` SPX |
+
+## Registration & Login Flow (Worker vs. Express)
+
+Every step below was verified directly against the current code and tests (`worker/portal.test.mjs`):
+
+| Step | Worker (`worker/` + `ico-portal/`) | Express (`main/server/` + `main/src/`disabled in prod) |
 | --- | --- | --- |
-| Main public website (`main/`) | React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7 | Public Sphinx Foundation pages, public blog, and the blog editor UI. Vite compiles the app into static files. |
-| ICO portal (`ico-portal/`) | React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7, Zustand, Decimal.js, Recharts | Investor and fund administrator dashboards. Zustand holds current client UI/session state in memory; D1 remains the authoritative source for portal records and permissions. |
-| Shared UI | Lucide icons, Motion | Icons and interface animation in the browser applications. |
-| Identity and abuse protection | Firebase Authentication JavaScript SDK, Firebase App Check with reCAPTCHA Enterprise | Firebase provides Google and email/password identity. The Worker independently verifies Firebase ID tokens and account status. App Check is initialized for the main site; enforcement is a separate Firebase setting and remains off until enabled there. |
-| Edge application/API | Cloudflare Workers, Wrangler, JavaScript modules, Web Crypto | `worker/main.js` handles `/api/*`, host-based routing, Firebase token checks, cookie sessions, CSRF, rate limits, security headers, and static asset responses. |
-| Application storage | Cloudflare D1 (SQLite) and numbered SQL migrations | Stores portal users, sessions, investors, SPIF challenges, sale and payment records, blog posts, editor allowlists, and audit records. SQL values are bound parameters; D1 is not accessed directly by browser code. |
-| Blog content security | `parse5` HTML parser and shared allowlist sanitizer | The Worker sanitizes submitted blog HTML before storing or returning it. Public blog reads come from D1; Firestore is not the active CMS database. |
-| Ownership proof | USI desktop app and a separate Go verifier in the protocol repository | USI signs the server-issued SPIF ownership challenge locally. The website Worker sends the proof to the configured HTTPS verifier with a bearer secret. The verifier checks the SPHINCS+ signature and derived address. The website never receives the investor's private key. |
-| Static sub-sites | Existing `blocks/`, `fnd/`, and `wp/` assets | The build copies these site bundles into the same Worker asset directory. The Worker maps their hostnames to the corresponding asset paths. |
-| Build and checks | Node.js 20.19+, npm, lockfiles, Vite, Node test runner, Firebase Emulator Suite | npm installs the locked dependency trees; Vite builds each app; assembly creates `dist/`; Node runs Worker/shared/importer tests; the Firebase emulator runs Firestore rules tests. |
+| **Google sign-in** | **Enforced everywhere.** Both `investor.sphinxfnd.org` and `treasury.sphinxfnd.org` (plus Blog CMS) accept **`google.com` only** (`worker/main.js`). Firebase `password` tokens are rejected (`401`). | Enforced (`google.com`) for owner (`foundersphinx@gmail.com`); regular users accept any verified Firebase ID token. |
+| **128-bit passphrase generation** | **Yes** (`POST /api/auth/investor/register/start``@scure/bip39` `generateMnemonic(...128)` → 128 CSPRNG bits via `crypto.getRandomValues` + 4-bit checksum = 12 words; shown oncenever stored plaintext). | Yes (`POST /api/auth/register/passphrase``@scure/bip39` 128 bits). |
+| **Passphrase `.txt` download** | Server requires `downloaded: true` acknowledgment flag (UI enforces `.txt` download via `InvestorAuthWizard.tsx`; browsers cannot cryptographically prove disk writes). | Client-side UI gate only (`HardenedAuthFlow.tsx`). |
+| **Passphrase re-entry** | **Yes**server-enforced in `POST /api/auth/investor/register/passphrase/verify` (constant-time salted HMAC-SHA-256 + `AUTH_PEPPER`max 5 retries) before issuing TOTP secret. | Yesserver-enforced in `POST /api/auth/register/totp-init` (Argon2id matchmax 5 retries). |
+| **Google Authenticator (TOTP)** | **Yesfor both investors and admins.** Reuses shared `admin-mfa.js` Web Crypto helpers (160-bit CSPRNG Base32 secretAES-256-GCM wrapped with `MFA_ENCRYPTION_KEY`replay-protected via `last_totp_counter` / `last_counter`). | Yesenforced for all enrolled users. |
+| **Recovery codes (10 single-use)** | **Yesfor both investors and admins.** Fixed 16 chars (`XXXX-XXXX-XXXX-XXXX`) from unbiased 32-char alphabet (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789``256 % 32 === 0` = exact **`80.00 bits`**). No case-folding or character stripping that drops entropy. **Replaces TOTP only** (never Google or passphrase). Old unpeppered admin codes are revoked by migration `0007` without locking out the owner (TOTP remains active + owner can regenerate fresh 80-bit codes via `POST /api/auth/admin/mfa/recovery-codes/regenerate`). | Yesfor all enrolled users (`XXXX-XXXX-XXXX`32-char unbiased alphabet`60.00 bits` exact). |
+| **Recovery codes `.txt` download** | Server requires `downloaded: true` and `confirmed: true` in `POST /api/auth/investor/register/complete` (UI gates `.txt` download; browsers cannot cryptographically prove disk writes). | Client-side UI gate only (`HardenedAuthFlow.tsx`). |
+| **Session gating & legacy cutoff** | **No investor session until all steps pass.** Every investor route checks `sessions.auth_level = 'google_passphrase_mfa'` **and** an enrolled `investor_auth_credentials` row. Migration `0007` deletes all legacy sessions. | Enforced inside Express auth middleware (disabled in prod). |
+| **Progressive lockout & 48h hold** | D1 progressive lockout (`<5`: 0s`5`: 60s`6–7`: 300s`8–9`: 900s`10+`: 3600s) + 48-hour lost-factor recovery hold requiring owner approval (clears sessions/credentials/codes forcing full 4-step re-enrollment). | Enforced inside Express auth store (disabled in prod). |
 
-### Request and data flow
+### CSPRNGRecovery Code Entropy & Peppering
 
-```mermaid
-flowchart LR
-  B[Browser] -->|static page and assets| W[Cloudflare Worker]
-  B -->|Firebase sign-in| F[Firebase Authentication]
-  B -->|HTTPS /api request with ID token or session cookie| W
-  W -->|verify token and account status| F
-  W -->|prepared SQL| D[(Cloudflare D1)]
-  W -->|ownership challenge| B
-  B -->|copy challenge| U[USI desktop app]
-  U -->|signature and public key| B
-  B -->|ownership proof| W
-  W -->|proof + bearer auth| G[Go SPIF verifier]
-  G -->|verified address result| W
-```
+- **Secure random generator:** **Yes** — passphrases (`@scure/bip39` → `@noble/hashes` → `crypto.getRandomValues`)Worker 80-bit recovery codes (`crypto.getRandomValues` with exact mod-32 unbiased alphabet)and TOTP secrets (20 random bytes) all use CSPRNGs.
+- **Entropy per recovery code:**
+  - **Worker (`worker/auth-crypto.js`investors & admins):** **80.00 bits exact** (16 characters × 5 bits from 32-char unbiased alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`).
+  - **Express (`main/server/auth/hardenedAuthStore.ts`):** **60.00 bits exact** (12 chars × 5 bits from 32-char unbiased alphabet).
+- **Server-side pepper:** **Yes on Worker** — passphrases and recovery codes use **`HMAC-SHA-256`** with a **Worker secret** (`AUTH_PEPPER`≥32 chars**not** stored in D1 or `wrangler.json` `vars`)per-secret 16-byte random saltand pepper version (`AUTH_PEPPER_VERSION`plus optional `AUTH_PEPPER_PREVIOUS` / `AUTH_PEPPER_PREVIOUS_VERSION` for rotation with automatic passphrase rehash). SessionsCSRF tokensand setup tokens use random 256-bit tokens hashed with `SHA-256`. Express uses salted Argon2id (no pepper).
 
-1. **Page delivery:** Vite builds the public site and ICO portal separately. `scripts/assemble-site.mjs` copies the portal and legacy sub-site bundles into `dist/`. The Worker asset binding serves those files and routes `sphinxfnd.org`, `spx.sphinxfnd.org`, `adm.sphinxfnd.org`, `blocks.sphinxfnd.org`, `foundation.sphinxfnd.org`, and `whitepaper.sphinxfnd.org`. The `adm` host must route both the portal HTML and its `/ico-portal/assets/*` files or the browser displays a blank page.
-2. **Sign-in:** Firebase creates the browser identity. The browser sends its Firebase ID token to the Worker. The Worker checks its cryptographic signature and claims, checks Firebase account status, then applies the correct D1 invitation or role rules. It issues a short-lived server session in secure cookies. Admin actions additionally require the appropriate Worker-verified TOTP session and CSRF checks.
-3. **Data access:** browser code calls the Worker API. The Worker scopes investor queries to the authenticated investor, enforces admin/editor roles on every protected endpoint, validates input, and uses parameterized D1 statements. D1, rather than browser state, is authoritative for account roles, investments, blog posts, and audit history.
-4. **Blog editing:** a Google-authenticated editor submits blog changes to `/api/admin/blog`. The Worker checks Firebase identity, the D1 UID allowlist, active TOTP session, and CSRF/origin, sanitizes HTML, then writes D1. Public article requests read published D1 rows. Firestore retains only legacy published-post reads under restrictive rules; writes are denied.
-5. **SPIF ownership:** the Worker issues a single-use, expiring challenge bound to the configured site domain, chain, investor, and address. USI displays and signs the exact challenge locally. The Worker calls the external Go verifier over HTTPS using `SPIF_VERIFIER_TOKEN`; verifier downtime fails closed and leaves the address unverified. Production and staging use separate allowed domains and verifier settings.
-6. **Payment and claims:** payment submissions and approvals are rejected unless the Worker configuration is exactly `PAYMENTS_ENABLED="true"`; the checked-in value is `false`. When enabled in a separately reviewed future release, submissions are manually checked by an admin. The portal does not move funds or distribute tokens, and claim endpoints remain disabled.
+## Authentication & SPHINCS+ Clarification
 
-### Dependency and build boundaries
+- **Login does NOT perform SPHINCS+ verification.**
+  - **Worker (`worker/`):** Google Sign-In only (`google.com`) + D1 invitation allowlist + 128-bit passphrase + Google Authenticator TOTP (single-use 80-bit recovery code replaces TOTP only) + `HMAC-SHA-256` secret peppering + progressive D1 lockout + 48-hour lost-factor hold + WebAuthn passkeys (`OWNER_REQUIRE_PASSKEY`) for sensitive governance actions. Argon2id is **not** used on Workers.
+  - **Express (`main/server/auth/`):** Disabled in production. Uses Firebase Sign-In (`google.com` required for owner) + Argon2id 128-bit passphrase with re-entry + TOTP + 10 recovery codes + WebAuthn passkey.
+- **SPIF key binding:** Worker `/api/investor/spif/verify` delegates to an external Go verifier and fails closed (`503`) unless `SPIF_VERIFIER_URL` and `SPIF_VERIFIER_TOKEN` are configured. Express `/investor/bind-key` returns `sphincsProofStatus: 'planned_not_live'`.
 
-This repository has three npm lockfiles: one at the root for Wrangler, build assembly, and shared tools; one in `main/`; and one in `ico-portal/`. Bun is not part of the build. `npm run build:ci` runs `npm ci` for both apps and then the root build, so Cloudflare Workers Builds can use the same reproducible npm install path. The Worker itself is deployed with Wrangler from `wrangler.json`; that file defines production and an isolated staging Worker/D1 environment. Secrets such as `MFA_ENCRYPTION_KEY` and `SPIF_VERIFIER_TOKEN` are configured outside source control as Worker secrets.
+## Environment Variable Names Only
 
-## Local development
+> **Never commit secret values.** Only variable names are listed below.
 
-Use Node.js 20.19 or newer with npm. Install the three lockfile-defined dependency trees, then start the main site:
+- **Cloudflare Worker (`worker/`):** `APP_ENV`, `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, `BOOTSTRAP_ADMIN_EMAIL`, `BLOG_REQUIRE_MFA`, `MFA_ENCRYPTION_KEY`, `AUTH_PEPPER` *(Worker secret)*, `AUTH_PEPPER_VERSION`, `AUTH_PEPPER_PREVIOUS` *(Worker secret, rotation only)*, `AUTH_PEPPER_PREVIOUS_VERSION`, `RESEND_API_KEY` *(Worker secret — email alerts)*, `ALERT_FROM_EMAIL`, `ALERT_ADMIN_EMAILS`, `ALERT_WEBHOOK_URL` *(optional)*, `ALERT_WEBHOOK_SECRET` *(Worker secret, optional)*, `PAYMENTS_ENABLED`, `PORTAL_ORIGIN`, `PORTAL_ADMIN_DOMAIN`, `CSP_CONNECT_ORIGINS`, `SPHINX_CHAIN_ID`, `SPIF_SITE_DOMAIN`, `SPIF_VERIFIER_URL`, `SPIF_VERIFIER_TOKEN`, `OWNER_REQUIRE_PASSKEY`, `TREASURY_APPROVER_EMAILS`, `WEBAUTHN_RP_ID`, `ICO_NETWORK_MODE`, `BTC_EXPLORER_API_URL`, `ETH_RPC_URL`, `ARB_RPC_URL`, `BSC_RPC_URL`, `POLYGON_RPC_URL`, `TRON_API_URL`, `TRON_PRO_API_KEY`, `ZEC_EXPLORER_PRIMARY_URL`, `ZEC_EXPLORER_SECONDARY_URL`, `ETH_USDT_TESTNET_CONTRACT`, `ARB_USDT_TESTNET_CONTRACT`, `BSC_USDT_TESTNET_CONTRACT`, `POLYGON_USDT_TESTNET_CONTRACT`, `TRON_USDT_TESTNET_CONTRACT`, `BTC_WATCH_ONLY_XPUB`, `ZEC_WATCH_ONLY_XPUB`, `EVM_WATCH_ONLY_XPUB`, `TRON_WATCH_ONLY_XPUB`, plus bindings `DB` (D1) and `ASSETS`.
+- **Express server (`main/server/`):** Disabled in production unless `ENABLE_EXPRESS_PORTAL_API=true`. Uses the same verifier/xpub variable names plus `NODE_ENV``APP_URL``ALLOWED_ORIGIN``COOKIE_SAMESITE``OWNER_EMAIL``AUTH_KEY_ENCRYPTION_SECRET``SPHINX_AUTH_STORAGE``SPHINX_DATA_DIR``SPHINX_ICO_PERSIST`.
+- **Frontend Vite builds:** `VITE_FIREBASE_APPCHECK_SITE_KEY``VITE_GA_MEASUREMENT_ID``VITE_SPHINX_RPC_URL``VITE_SPHINX_EXPLORER_API_URL``DISABLE_HMR`.
 
-```sh
-npm ci
-npm ci --prefix main
-npm ci --prefix ico-portal
-npm run dev
-```
+## Go / No-Go Production Readiness Table
 
-The primary site runs at `http://localhost:3000`. Start the investor portal separately with `npm run dev:portal`.
+| Area | Status | Evidence / Blocker |
+| --- | --- | --- |
+| Recovery-hold & ops alerts with retry + redacted failure logs | **Done** | Implemented in `worker/ops.js``worker/governance.js``worker/investor-auth.js``worker/portal-data.js`and `scheduled()` cron (`*/5 * * * *`); tested in `worker/ops-readiness.test.mjs` (Resend 500 → backoff → 200 retryunconfigured providerexhausted retrieskey redaction). Live delivery awaits `RESEND_API_KEY` + `ALERT_FROM_EMAIL`. |
+| Worker route security audit (authauthzCSRFvalidationrate limitsIDOR) | **Done** | Fixed missing CSRF on `POST /api/admin/blog/mfa/logout`added `Sec-Fetch-Site: cross-site` rejectionadded D1 rate limits on auth/quote/verify/payment/profile/support/recovery/passkey/blog writesredacted all audit logsverified IDOR `403` in `worker/ops-readiness.test.mjs`. |
+| Migrations `0001`–`0008` on empty DB & legacy `0001`–`0006` upgrade | **Done** | Verified with `PRAGMA foreign_keys = ON` in `worker/ops-readiness.test.mjs` (caught and fixed FK bug on `portal_config.updated_by`). Note: Wrangler `workerd` hit `SIGILL` on this container CPU; run `wrangler d1 migrations apply --remote` in staging. |
+| End-to-end local D1 suite (registerloginrecoveryowner controlskill switchquoteverifyreorgdashboard) | **Done** | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` → **61/61 PASS**. |
+| Error monitoringredacted audit logspayment kill switch & stale-price / verifier-failure alerts | **Done** | `ops_error_events``redactSensitiveText`D1 `payment_kill_switch` checked before `PAYMENTS_ENABLED``GET /api/admin/ops/status``POST /api/admin/ops/kill-switch``POST /api/admin/ops/alerts/drain` — tested in `worker/ops-readiness.test.mjs`. |
+| Fail-closed startup checks for missing/weak secrets | **Done** | `validateWorkerConfig` blocks protected routes (`503 CONFIG_MISSING`) and `GET /api/health` (`503`) without leaking secret values — tested in `worker/ops-readiness.test.mjs` & `worker/portal.test.mjs`. |
+| Dependency vulnerability remediation (`bun audit`) | **Done** | Upgraded `wrangler` (`4.173.1` → `4.177.0`) and `firebase-tools` (`14.19.0` → `16.0.1`). Advisories dropped from **37 (1 critical23 high13 moderate)** to **3 moderate (0 critical0 high — dev-only `glob`/`minimatch` inside `firebase-tools`/`eslint`)**. |
+| Live email provider credentials (`RESEND_API_KEY``ALERT_FROM_EMAIL``ALERT_ADMIN_EMAILS`) | **Blocked by owner** | Create/verify a Resend domain & set Worker secrets (`wrangler secret put RESEND_API_KEY`). |
+| Brand-new `AUTH_PEPPER` secret (discarding the value accidentally pasted in chat) | **Blocked by owner** | Pipe a freshly generated 64-byte random secret directly into `wrangler secret put AUTH_PEPPER` with `AUTH_PEPPER_VERSION=1`. |
+| Watch-only `xpub` keys + real-wallet address match + seller pools + supply mismatches A/B/C | **Blocked by owner** | No treasury addresses/xpubs exist yet; seller pools remain `[]`; supply mismatches A/B/C await written approval. |
+| Remote staging deploy`wrangler d1 migrations apply --remote`& funded testnet deposits (BTC/ETH/ZEC/USDT) | **Needs staging** | No Cloudflare credentials or funded testnet wallets in this container; **zero funded testnet txids verified yet**. |
+| Firestore rules emulator tests | **Needs staging** | `java` is not installed in this container (`npm --prefix main run test:firestore-rules`). |
 
-## Production build and deployment
+## Recorded Test Results (This Session)
 
-```sh
-npm ci
-npm ci --prefix main
-npm ci --prefix ico-portal
-npm run build
-npx wrangler deploy
-```
+| Suite | Command | Result |
+| --- | --- | --- |
+| Workershared & script tests | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` | **61/61 PASS** |
+| Wrangler dry-run (production & staging) | `npx wrangler deploy --dry-run [--env staging]` | **PASS** (`962.06 KiB` / gzip `209.51 KiB`; `PAYMENTS_ENABLED="false"` in both) |
+| TypeScript lint | `npm --prefix main run lint && npm --prefix ico-portal run lint` | **PASS** (`tsc --noEmit` clean in `main` and `ico-portal`) |
+| Dependency audit | `bun audit` | **0 critical0 high3 moderate (dev-only)** |
+| Wrangler local D1 (`workerd`) | `npx wrangler d1 migrations apply --local` | **Container CPU `SIGILL`** (SQLite FK migrations verified via `node:sqlite`) |
+| Firestore rules emulator tests | `npm --prefix main run test:firestore-rules` | **Not run** (`java` not installed) |
+| Staging deploy & funded testnet deposits (BTC/ETH/ZEC/USDT) | — | **Not run** (no Cloudflare credentials or funded testnet wallets in this container; **zero testnet txids yet**) |
+| Real-wallet `xpub` verification | `node scripts/verify-xpub-addresses.mjs ...` | **Pending owner's watch-only xpubs & wallet addresses** |
 
-The build compiles `main/` to `dist/`, compiles the portal, and assembles the portal and subdomain assets into the same `dist/` directory. Wrangler serves that directory through the existing Worker in `worker/main.js`. The Worker handles `/api/*`, D1-backed portal authentication and data, and host-based routing for `spx`, `adm`, `blocks`, `foundation`, and `whitepaper` subdomains. On the admin hostname, the Worker serves the portal HTML and maps its `/ico-portal/assets/*` requests to the portal asset bundle so the page can load. Client-side website routes fall back to the primary site's `index.html`.
+## Related Documentation
 
-The Wrangler `build.command` runs `npm run build:ci` when Cloudflare Workers Builds executes `npx wrangler deploy`. Install the repository build tools with root `npm ci` before invoking Wrangler. The build script runs `npm ci` in both apps using their package locks, then compiles and assembles the site. This keeps the currently running Wrangler CLI intact while refreshing app dependencies. Leave the dashboard Build command as `None` while this Wrangler hook is enabled; setting both would build twice. If using a dashboard Build command instead, remove the Wrangler `build` block. Workers Builds settings are stored in Cloudflare, separately from `wrangler.json`.
-
-Configure the Cloudflare D1 binding and Worker secrets in Cloudflare. `MFA_ENCRYPTION_KEY` protects Worker TOTP secrets; `SPIF_VERIFIER_TOKEN` is used only when the external verifier is configured. ICO sign-in uses Firebase Authentication (Spark plan Email/Password or Google), then the D1 invite/role allowlist and Worker-issued session. The first admin bootstrap also requires `BOOTSTRAP_ADMIN_EMAIL` and a one-time D1 MFA setup token.
-
-The portal has three separate login audiences; one person can hold more than one role, but each role must be provisioned separately:
-
-- **Investor:** `https://spx.sphinxfnd.org/login`. The investor must use an invited email, verify Firebase email, and sign in with email/password or Google.
-- **Investor fund-management administrator:** `https://adm.sphinxfnd.org/login`. The first administrator must match `BOOTSTRAP_ADMIN_EMAIL`, present a one-time D1 setup token, and enroll Worker TOTP. Later logins require verified Firebase sign-in and TOTP. Staging uses `https://adm-staging.sphinxfnd.org/`.
-- **Blog editor:** `https://sphinxfnd.org/admin/blog`. Editors use verified Google sign-in, an active `blog_admins` D1 row, and a separate Worker TOTP session. The configured primary editor can bootstrap only with an expiring setup token bound to the Firebase UID; after that, the primary can add or revoke delegated editors.
-
-The ICO portal's D1 schema, account/session lifecycle, and investor data access are documented in the [portal guide](ico-portal/README.md#what-login-reads-and-writes-in-d1). The blog CMS uses a separate role allowlist and authorization flow.
-
-## Blog administration: Firebase sign-in, Worker TOTP, and D1
-
-The blog studio is at `https://sphinxfnd.org/admin/blog`. Google sign-in uses Firebase Authentication. For every admin API request, the Worker verifies the Firebase ID token and Google provider, checks account status and recent authentication, checks the active D1 admin role, and requires a TOTP-authenticated session plus CSRF token. Blog posts, delegated editors, and append-only audit events are stored in the existing Cloudflare D1 database; the browser no longer reads or writes Firestore.
-
-The primary editor is `foundersphinx@gmail.com` (the non-secret `BLOG_ADMIN_EMAIL` Worker variable). On first setup, sign in at `/admin/blog` with that verified Google account, copy the Firebase UID shown on the restricted page, and have an operator issue a one-time setup token bound to that UID with `node scripts/create-admin-mfa-setup-token.mjs blog <FIREBASE_UID> production`. The operator runs the D1 insert command printed by the script and delivers the raw token separately. After checking the verified Google identity, active Firebase status, configured primary email, recent authentication, and unused UID-bound token, the Worker creates the `blog_admins` row and starts TOTP enrollment. Delegated editors are added by the primary editor after they sign in and provide their Firebase UID. The primary editor can revoke them as well. All blog editors require a D1 allowlist row and a Worker TOTP session. D1 writes use bound SQL values; post HTML is sanitized server-side with the shared allowlist sanitizer. `FIREBASE_PROJECT_ID` identifies the Firebase project used for ID-token validation. ICO admin APIs require verified Firebase sign-in, a D1 admin role, and Worker-verified TOTP.
-
-### Blog editor provisioning and publishing flow
-
-```mermaid
-flowchart TD
-  A[Primary editor signs in with verified Google account] --> B[Firebase supplies ID token and UID]
-  B --> C[Blog Studio displays UID before allowlist enrollment]
-  C --> D[Operator creates setup token bound to exact UID]
-  D --> E[(Operator inserts token hash and expiry into D1)]
-  D --> F[Operator delivers raw token out of band]
-  F --> G[Editor submits Firebase ID token and setup token]
-  G --> H[Worker validates token signature, issuer, audience, expiry, provider and account status]
-  H --> I{Primary email, UID and unused setup token match?}
-  I -->|No| J[Reject bootstrap]
-  I -->|Yes| K[(Consume token and create blog_admins primary row)]
-  K --> L[Worker starts TOTP enrollment; admin API remains unavailable]
-  L --> M[Editor confirms first TOTP code]
-  M --> N[(Encrypt TOTP secret and store recovery-code hashes)]
-  N --> O[Show recovery codes once]
-  O --> P[Primary editor adds or revokes delegated editor UID]
-  P --> Q[Worker checks primary role, TOTP session and CSRF]
-  Q --> R[(Write editor allowlist and audit event in D1)]
-  R --> S[Editor signs in with verified Google account and completes TOTP]
-  S --> T{Active blog_admins row and valid MFA?}
-  T -->|No| U[Reject; issue no admin session]
-  T -->|Yes| V[Create short-lived session and CSRF token]
-  V --> W[Editor submits create, edit or publish request]
-  W --> X[Worker rechecks role, session and CSRF; sanitizes HTML]
-  X --> Y[(Write post and audit event in D1)]
-  Y --> Z[Public request reads published post from D1]
-```
-
-ICO fund-management administrators use a separate `users.role=admin` record, admin host and MFA enrollment. A person who needs both roles must be provisioned in both role systems and complete each system's MFA setup separately.
-
-### Migration and local verification
-
-Apply D1 migrations from the project root with `npx wrangler d1 migrations apply sphinx-ico-portal --remote` after reviewing the target database. To migrate existing content, install the one-time exporter dependency with `npm install --prefix main --no-save firebase-admin`, authenticate Google Application Default Credentials for `sphinx-fnd`, then run `node scripts/migrate-firestore-blog.mjs export`. The export includes legacy posts and editor records and is ignored by Git. Import previews by default; `node scripts/migrate-firestore-blog.mjs import --apply` writes through the Cloudflare D1 API and requires `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN`. Review the export and target database ID before applying.
-
-The integrity baseline includes the source articles. Regenerate it after reviewing desired source articles with `cd main && node --import tsx ../scripts/update-approved-blog-manifest.mjs`; for approved CMS posts, add the selected post fields to `content/approved-blog.json` after editorial review.
-
-Firestore rules now allow reads only of legacy published posts and deny all writes. Test the rules in the local emulator with `npm run test:firestore-rules --prefix main`. The client initializes the registered reCAPTCHA Enterprise App Check provider. `main/.env.production` supplies its public site key; production Vite builds fail when the value is missing. App Check enforcement remains off until separately enabled in Firebase Console.
-
-## Main website routes
-
-`/`, `/protocol`, `/technology`, `/spif`, `/ecosystem`, `/network`, `/explorer`, `/spx`, `/roadmap`, `/foundation`, `/resources`, `/blog`, `/developers`, `/security`, `/community`, `/legal/privacy`, `/legal/cookies`, and `/legal/terms`.
-
-The legacy static homepage is retired. Shared CSS and JavaScript remain in the output because the standalone foundation subdomain still uses them.
+- [`ico-portal/README.md`](ico-portal/README.md) — portal flowsfeature matrixand Worker D1 tables.
+- [`SECURITY.md`](SECURITY.md) — threat modelsecret storageand incident response.
+- [`RELEASE_RUNBOOK.md`](RELEASE_RUNBOOK.md) — staging gatesD1 backupsand deployment steps.
+- [`main/security_spec.md`](main/security_spec.md) — superseded legacy Firestore blog note.

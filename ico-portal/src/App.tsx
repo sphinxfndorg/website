@@ -30,7 +30,7 @@ import { portalRequest } from './services/portalApi';
 import { AccountLinkPage } from './pages/auth/AccountLinkPage';
 import { getSafeReturnPath } from './utils/portalLinks';
 
-const ADMIN_HOSTS = new Set(['adm.sphinxfnd.org', 'adm-staging.sphinxfnd.org']);
+const ADMIN_HOSTS = new Set(['treasury.sphinxfnd.org', 'treasury-staging.sphinxfnd.org']);
 
 function PortalRouter() {
   const session = useSpxStore((s) => s.session);

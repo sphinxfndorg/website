@@ -1,3 +1,11 @@
+import {
+  generateRecoveryCodes80,
+  hashPepperedSecret,
+  normalizeRecoveryCodeInput,
+  resolvePepperConfig,
+  verifyPepperedSecret,
+} from './auth-crypto.js';
+
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const SESSION_SECONDS = 30 * 60;
 const ENROLLMENT_SECONDS = 10 * 60;
@@ -13,8 +21,17 @@ function decode64(value) {
   return Uint8Array.from(atob(normalized + '='.repeat((4 - normalized.length % 4) % 4)), (c) => c.charCodeAt(0));
 }
 export async function sha256(value) { return b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))); }
+function timingSafeEqualString(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const encA = new TextEncoder().encode(a);
+  const encB = new TextEncoder().encode(b);
+  if (encA.length !== encB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < encA.length; i++) diff |= encA[i] ^ encB[i];
+  return diff === 0;
+}
 function randomToken(bytes = 32) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
-function encode32(bytes) {
+export function encode32(bytes) {
   let bits = 0; let value = 0; let out = '';
   for (const byte of bytes) { value = (value << 8) | byte; bits += 8; while (bits >= 5) { out += BASE32[(value >>> (bits - 5)) & 31]; bits -= 5; } }
   if (bits) out += BASE32[(value << (5 - bits)) & 31];
@@ -36,17 +53,17 @@ function encryptionKey(env) {
   if (raw.length !== 32) throw new Error('MFA encryption key must be 32 bytes');
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
-async function encryptSecret(secret, env, system, subject) {
+export async function encryptSecret(secret, env, system, subject, domainPrefix = 'SPHINX-ADMIN-TOTP-V1') {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await encryptionKey(env);
-  const aad = new TextEncoder().encode(`SPHINX-ADMIN-TOTP-V1\0${system}\0${subject}`);
+  const aad = new TextEncoder().encode(`${domainPrefix}\0${system}\0${subject}`);
   const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, new TextEncoder().encode(secret));
   return `${b64url(iv)}.${b64url(new Uint8Array(cipher))}`;
 }
-async function decryptSecret(value, env, system, subject) {
+export async function decryptSecret(value, env, system, subject, domainPrefix = 'SPHINX-ADMIN-TOTP-V1') {
   const [iv, cipher, ...extra] = value.split('.');
   if (!iv || !cipher || extra.length) throw new Error('invalid encrypted secret');
-  const aad = new TextEncoder().encode(`SPHINX-ADMIN-TOTP-V1\0${system}\0${subject}`);
+  const aad = new TextEncoder().encode(`${domainPrefix}\0${system}\0${subject}`);
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode64(iv), additionalData: aad }, await encryptionKey(env), decode64(cipher));
   return new TextDecoder('utf-8', { fatal: true }).decode(plain);
 }
@@ -60,10 +77,10 @@ async function totpAt(secret, counter) {
   return String(binary % 1_000_000).padStart(6, '0');
 }
 export async function totpCode(secret, timestamp = Date.now()) { return totpAt(secret, Math.floor(timestamp / 30_000)); }
-async function matchingCounter(secret, code, now = Math.floor(Date.now() / 1000)) {
+export async function matchingCounter(secret, code, now = Math.floor(Date.now() / 1000)) {
   if (!/^\d{6}$/.test(code)) return null;
   const center = Math.floor(now / 30);
-  for (const offset of [0, -1, 1]) { const counter = center + offset; if (counter >= 0 && await totpAt(secret, counter) === code) return counter; }
+  for (const offset of [0, -1, 1]) { const counter = center + offset; if (counter >= 0 && timingSafeEqualString(await totpAt(secret, counter), code)) return counter; }
   return null;
 }
 function cookie(request, name) { return request.headers.get('Cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1); }
@@ -86,12 +103,19 @@ function responseWithCookies(data, status, cookies) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 async function readBody(request) { try { const length = Number(request.headers.get('content-length') || 0); if (length > 4096) return null; const text = await request.text(); if (text.length > 4096) return null; const body = JSON.parse(text); return body && typeof body === 'object' && !Array.isArray(body) ? body : null; } catch { return null; } }
-function originValid(request) { return request.headers.get('Origin') === new URL(request.url).origin && request.headers.get('X-Portal-Request') === '1'; }
+function originValid(request) {
+  try {
+    return request.headers.get('Origin') === new URL(request.url).origin && request.headers.get('X-Portal-Request') === '1';
+  } catch {
+    return false;
+  }
+}
 async function enforceCsrf(request, row) {
   if (request.method === 'GET' || request.method === 'HEAD') return true;
   if (!originValid(request)) return false;
   const token = request.headers.get('X-CSRF-Token') || '';
-  return Boolean(token && cookie(request, 'admin_mfa_csrf') === token && await sha256(token) === row.csrf_hash);
+  const cookieToken = cookie(request, 'admin_mfa_csrf') || '';
+  return Boolean(token && timingSafeEqualString(cookieToken, token) && timingSafeEqualString(await sha256(token), row.csrf_hash));
 }
 async function sessionResponse(env, system, subject, email, role) {
   const session = randomToken(); const csrf = randomToken(24); const now = Math.floor(Date.now() / 1000);
@@ -115,7 +139,7 @@ async function checkRate(env, request, label, limit = 8) {
     .bind(key, attempts, started, attempts >= limit ? now + 900 : 0).run();
   return attempts < limit;
 }
-function otpauth(secret, label, issuer = 'Sphinx Foundation') { return `otpauth://totp/${encodeURIComponent(`${issuer}:${label}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`; }
+export function otpauth(secret, label, issuer = 'Sphinx Foundation') { return `otpauth://totp/${encodeURIComponent(`${issuer}:${label}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`; }
 export async function beginEnrollment(env, system, subject, label, setupToken, email = label, role = 'admin') {
   if (typeof setupToken !== 'string' || setupToken.length < 32 || setupToken.length > 128) return null;
   const hash = await sha256(setupToken); const now = Math.floor(Date.now() / 1000);
@@ -134,8 +158,21 @@ export async function startEnrollmentResponse(env, system, subject, label, setup
   return responseWithCookies({ secret: value.secret, otpauthUrl: value.otpauthUrl, expiresIn: ENROLLMENT_SECONDS }, 200,
     [`admin_mfa_enrollment=${value.enrollment}; Path=/; Max-Age=${ENROLLMENT_SECONDS}; HttpOnly; Secure; SameSite=Strict`]);
 }
-function recoveryCode() { return randomToken(9).toUpperCase().replaceAll('-', '').slice(0, 12); }
+async function prepareAdminRecoveryStatements(env, system, subject, now) {
+  const codes = generateRecoveryCodes80(10);
+  const insertStatements = await Promise.all(codes.map(async (code) => {
+    const normalized = normalizeRecoveryCodeInput(code);
+    const hashed = await hashPepperedSecret(env, { purpose: 'recovery_code', system, subject, secret: normalized });
+    return env.DB.prepare(
+      `INSERT INTO admin_mfa_recovery_codes(code_hash,system,subject,used_at,created_at,pepper_version,salt,revoked_at)
+       VALUES(?,?,?,NULL,?,?,?,NULL)`,
+    ).bind(hashed.hash, system, subject, now, hashed.pepperVersion, hashed.salt);
+  }));
+  return { codes, insertStatements };
+}
 async function activateEnrollment(env, request, system, subject, body) {
+  const pepperCfg = resolvePepperConfig(env);
+  if (!pepperCfg.ok) return json({ error: pepperCfg.error, code: 'AUTH_PEPPER_NOT_CONFIGURED' }, 503);
   if (!await checkRate(env, request, `enroll:${system}`)) return json({ error: 'Too many enrollment attempts. Request a new setup token later.' }, 429);
   const token = cookie(request, 'admin_mfa_enrollment'); if (!token) return json({ error: 'Enrollment expired; request a new setup token.' }, 401);
   const now = Math.floor(Date.now() / 1000); const hash = await sha256(token);
@@ -144,14 +181,18 @@ async function activateEnrollment(env, request, system, subject, body) {
   if (!row) return json({ error: 'Enrollment expired or already used.' }, 401);
   const secret = await decryptSecret(row.secret_cipher, env, system, subject); const counter = await matchingCounter(secret, String(body.code || ''));
   if (counter === null) return json({ error: 'Invalid authenticator code.' }, 401);
+  const consumed = await env.DB.prepare('DELETE FROM admin_mfa_enrollments WHERE token_hash=? AND system=? AND subject=? AND expires_at>?')
+    .bind(hash, system, subject, now).run();
+  if (!consumed.meta?.changes) return json({ error: 'Enrollment expired or already used.' }, 401);
   const email = row.email; const role = row.role; const systemSession = await sessionResponse(env, system, subject, email, role);
-  const codes = Array.from({ length: 10 }, recoveryCode); const statements = [
+  const { codes, insertStatements } = await prepareAdminRecoveryStatements(env, system, subject, now);
+  const statements = [
     env.DB.prepare(`INSERT INTO admin_mfa_credentials(system,subject,secret_cipher,enabled_at,last_counter) VALUES(?,?,?,?,?) ON CONFLICT(system,subject) DO UPDATE SET secret_cipher=excluded.secret_cipher,enabled_at=excluded.enabled_at,last_counter=excluded.last_counter`)
       .bind(system, subject, row.secret_cipher, now, counter),
-    env.DB.prepare('DELETE FROM admin_mfa_enrollments WHERE token_hash=?').bind(hash),
     env.DB.prepare('DELETE FROM admin_mfa_setup_tokens WHERE token_hash=? AND used_at IS NOT NULL').bind(row.setup_token_hash),
-    ...await Promise.all(codes.map(async (code) => env.DB.prepare(`INSERT INTO admin_mfa_recovery_codes(code_hash,system,subject,used_at,created_at) VALUES(?,?,?,NULL,?)`)
-      .bind(await sha256(`${system}:${subject}:${code}`), system, subject, now))),
+    env.DB.prepare('UPDATE admin_mfa_recovery_codes SET revoked_at=? WHERE system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL')
+      .bind(now, system, subject),
+    ...insertStatements,
   ];
   await env.DB.batch(statements);
   return responseWithCookies({ ok: true, recoveryCodes: codes, csrfToken: systemSession.cookies[1].split(';')[0].split('=').slice(1).join('=') }, 200,
@@ -190,7 +231,16 @@ export async function handleMfa(request, env, url, context = {}) {
       ? await issueMfaSessionResponse(env, challenge.system, challenge.subject, challenge.email, challenge.role)
       : await completeTotp(env, request, challenge.system, challenge.subject, challenge.email, challenge.role, body.code);
     if (result.status === 200) {
-      await env.DB.prepare('UPDATE admin_mfa_challenges SET used_at=? WHERE token_hash=? AND used_at IS NULL').bind(now, hash).run();
+      const consumed = await env.DB.prepare('UPDATE admin_mfa_challenges SET used_at=? WHERE token_hash=? AND expires_at>? AND used_at IS NULL').bind(now, hash, now).run();
+      if (!consumed.meta?.changes) {
+        const sessionCookie = result.headers.getSetCookie?.().find((c) => c.startsWith('admin_mfa_session='))
+          || result.headers.get('set-cookie')?.split(',').find((c) => c.trim().startsWith('admin_mfa_session='));
+        const issued = sessionCookie?.split(';')[0].split('=').slice(1).join('=');
+        if (issued) {
+          await env.DB.prepare('DELETE FROM admin_mfa_sessions WHERE token_hash=?').bind(await sha256(issued)).run();
+        }
+        return json({ error: 'MFA challenge was already used.' }, 401);
+      }
       const value = await result.json(); const headers = new Headers(result.headers);
       headers.append('set-cookie', 'admin_mfa_challenge=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict');
       return new Response(JSON.stringify(value), { status: result.status, headers });
@@ -219,9 +269,66 @@ export async function issueMfaChallenge(env, system, subject, email, role) {
     .bind(await sha256(token), system, subject, email, role, now + CHALLENGE_SECONDS, now).run();
   return `admin_mfa_challenge=${token}; Path=/; Max-Age=${CHALLENGE_SECONDS}; HttpOnly; Secure; SameSite=Strict`;
 }
+export async function countActiveAdminRecoveryCodes(env, system, subject) {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS count FROM admin_mfa_recovery_codes
+      WHERE system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL AND pepper_version IS NOT NULL AND salt IS NOT NULL`,
+  ).bind(system, subject).first();
+  return Number(row?.count || 0);
+}
+
+export async function regenerateAdminRecoveryCodes(env, request, system, subject) {
+  const pepperCfg = resolvePepperConfig(env);
+  if (!pepperCfg.ok) return json({ error: pepperCfg.error, code: 'AUTH_PEPPER_NOT_CONFIGURED' }, 503);
+  if (!await checkRate(env, request, `regen-recovery:${system}`)) return json({ error: 'Too many recovery code requests. Try again later.' }, 429);
+  const body = await readBody(request);
+  if (!originValid(request) || !body) return json({ error: 'Invalid request.' }, 400);
+  const cred = await env.DB.prepare('SELECT secret_cipher,last_counter FROM admin_mfa_credentials WHERE system=? AND subject=? AND enabled_at IS NOT NULL')
+    .bind(system, subject).first();
+  if (!cred) return json({ error: 'Authenticator enrollment is required.' }, 403);
+  const secret = await decryptSecret(cred.secret_cipher, env, system, subject);
+  const counter = await matchingCounter(secret, String(body.code || ''));
+  if (counter === null || counter <= cred.last_counter) return json({ error: 'Valid fresh 6-digit authenticator code required.' }, 401);
+  const updatedCounter = await env.DB.prepare('UPDATE admin_mfa_credentials SET last_counter=? WHERE system=? AND subject=? AND last_counter<?')
+    .bind(counter, system, subject, counter).run();
+  if (!updatedCounter.meta?.changes) return json({ error: 'Authenticator code was already used.' }, 401);
+  const now = Math.floor(Date.now() / 1000);
+  const { codes, insertStatements } = await prepareAdminRecoveryStatements(env, system, subject, now);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE admin_mfa_recovery_codes SET revoked_at=? WHERE system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL')
+      .bind(now, system, subject),
+    ...insertStatements,
+  ]);
+  return json({ ok: true, recoveryCodes: codes, pepperVersion: pepperCfg.active.version, entropyBits: 80 });
+}
+
 export async function useRecoveryCode(env, system, subject, code) {
-  const hash = await sha256(`${system}:${subject}:${String(code || '').toUpperCase()}`); const now = Math.floor(Date.now() / 1000);
-  const result = await env.DB.prepare('UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND system=? AND subject=? AND used_at IS NULL')
-    .bind(now, hash, system, subject).run();
-  return Boolean(result.meta?.changes);
+  const normalized = normalizeRecoveryCodeInput(code);
+  if (!normalized || normalized.length !== 16) return false;
+  const pepperCfg = resolvePepperConfig(env);
+  if (!pepperCfg.ok) return false;
+  // Strictly accept ONLY active, unused, unrevoked, peppered recovery codes (legacy unpeppered SHA-256 rows are rejected).
+  const rows = await env.DB.prepare(
+    `SELECT code_hash, pepper_version, salt FROM admin_mfa_recovery_codes
+      WHERE system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL AND pepper_version IS NOT NULL AND salt IS NOT NULL`,
+  ).bind(system, subject).all();
+  const now = Math.floor(Date.now() / 1000);
+  for (const row of rows.results || []) {
+    const check = await verifyPepperedSecret(env, {
+      purpose: 'recovery_code',
+      system,
+      subject,
+      secret: normalized,
+      salt: row.salt,
+      storedHash: row.code_hash,
+      storedPepperVersion: row.pepper_version,
+    });
+    if (check.ok) {
+      const result = await env.DB.prepare(
+        'UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL',
+      ).bind(now, row.code_hash, system, subject).run();
+      return Boolean(result.meta?.changes);
+    }
+  }
+  return false;
 }

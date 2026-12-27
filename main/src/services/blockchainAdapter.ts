@@ -28,12 +28,27 @@ const DEFAULT_RPC_URL = (import.meta.env.VITE_SPHINX_RPC_URL as string | undefin
 const DEFAULT_EXPLORER_API =
   (import.meta.env.VITE_SPHINX_EXPLORER_API_URL as string | undefined)?.trim() || '';
 
+function sanitizeRpcEndpoint(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (parsed.username || parsed.password) return '';
+    if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) return '';
+    return parsed.toString().replace(/\/$/, '');
+  } catch {
+    return '';
+  }
+}
+
 export function getConfiguredEndpoints(overrideRpc?: string) {
-  const rpcUrl = overrideRpc?.trim() || DEFAULT_RPC_URL;
+  const rpcUrl = sanitizeRpcEndpoint(overrideRpc || DEFAULT_RPC_URL);
+  const explorerApiUrl = sanitizeRpcEndpoint(DEFAULT_EXPLORER_API);
   return {
     rpcUrl,
-    explorerApiUrl: DEFAULT_EXPLORER_API,
-    isConfigured: Boolean(rpcUrl || DEFAULT_EXPLORER_API),
+    explorerApiUrl,
+    isConfigured: Boolean(rpcUrl || explorerApiUrl),
   };
 }
 

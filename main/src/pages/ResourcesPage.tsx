@@ -3,40 +3,53 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, ExternalLink, Search } from 'lucide-react';
 import { RESOURCES, ResourceGroup } from '../data/resources';
 import { PageMeta } from '../components/PageMeta';
+import { useLanguage } from '../context/LanguageContext';
+import { RESOURCE_GROUP_I18N, RESOURCES_I18N } from '../data/i18nContent';
+import { RESOURCES_PAGE_I18N } from '../data/pagesResLegalI18n';
 
 export function ResourcesPage() {
+  const { language, t } = useLanguage();
+  const copy = RESOURCES_PAGE_I18N[language];
   const [group, setGroup] = useState<'All' | ResourceGroup>('All');
   const [query, setQuery] = useState('');
 
   const filtered = RESOURCES.filter((item) => {
+    const loc = RESOURCES_I18N[language][item.id];
+    const title = loc?.title || item.title;
+    const desc = loc?.description || item.description;
+    const groupLabel = RESOURCE_GROUP_I18N[language][item.group] || item.group;
     const matchesGroup = group === 'All' || item.group === group;
     const q = query.trim().toLowerCase();
     const matchesQuery =
       !q ||
-      item.title.toLowerCase().includes(q) ||
-      item.description.toLowerCase().includes(q) ||
-      item.group.toLowerCase().includes(q);
+      title.toLowerCase().includes(q) ||
+      desc.toLowerCase().includes(q) ||
+      groupLabel.toLowerCase().includes(q);
     return matchesGroup && matchesQuery;
   });
 
+  const groupTabs: Array<{ key: 'All' | ResourceGroup; label: string }> = [
+    { key: 'All', label: t.home.filterAll },
+    { key: 'Research', label: t.home.filterResearch },
+    { key: 'Developers', label: t.home.filterDevelopers },
+    { key: 'Network', label: t.home.filterNetwork },
+    { key: 'Community', label: t.home.filterCommunity },
+  ];
+
   return (
     <>
-      <PageMeta
-        title="Technical Resources & Documentation | Sphinx Protocol"
-        description="Access the Sphinx Protocol whitepaper, GitHub repository, developer documentation, SIPS proposals, node guides, and security policy."
-      />
+      <PageMeta title={copy.metaTitle} description={copy.metaDescription} />
 
       <section className="py-16 lg:py-20 border-b border-[var(--border-subtle)] bg-protocol-grid">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
           <p className="font-mono text-xs uppercase tracking-widest text-[var(--accent-cyan)]">
-            Resources Directory
+            {copy.eyebrow}
           </p>
           <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] max-w-3xl">
-            Whitepaper, Documentation &amp; Repositories
+            {copy.title}
           </h1>
           <p className="text-base sm:text-lg text-[var(--text-secondary)] max-w-3xl leading-relaxed">
-            Centralized index of official Sphinx Protocol research publications, developer guides,
-            network RPC references, and community security policies.
+            {copy.subtitle}
           </p>
         </div>
       </section>
@@ -45,18 +58,18 @@ export function ResourcesPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="inline-flex flex-wrap gap-1 p-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] self-start">
-              {(['All', 'Research', 'Developers', 'Network', 'Community'] as const).map((g) => (
+              {groupTabs.map((g) => (
                 <button
-                  key={g}
+                  key={g.key}
                   type="button"
-                  onClick={() => setGroup(g)}
+                  onClick={() => setGroup(g.key)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                    group === g
+                    group === g.key
                       ? 'bg-[var(--accent-cyan)] text-slate-950 font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {g}
+                  {g.label}
                 </button>
               ))}
             </div>
@@ -70,8 +83,8 @@ export function ResourcesPage() {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter resources..."
-                aria-label="Filter resources"
+                placeholder={copy.searchPlaceholder}
+                aria-label={copy.searchAriaLabel}
                 className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] pl-9 pr-3 py-2 text-sm text-[var(--text-primary)]"
               />
             </div>
@@ -79,46 +92,51 @@ export function ResourcesPage() {
 
           {filtered.length === 0 ? (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-secondary)]">
-              No resources matched your filter criteria.
+              {copy.emptyState}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {filtered.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 flex flex-col justify-between gap-5"
-                >
-                  <div>
-                    <p className="font-mono text-xs text-[var(--text-muted)] mb-2">{item.group}</p>
-                    <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-2">
-                      {item.title}
-                    </h2>
-                    <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                      {item.description}
-                    </p>
-                  </div>
+              {filtered.map((item) => {
+                const loc = RESOURCES_I18N[language][item.id];
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 flex flex-col justify-between gap-5"
+                  >
+                    <div>
+                      <p className="font-mono text-xs text-[var(--text-muted)] mb-2">
+                        {RESOURCE_GROUP_I18N[language][item.group] || item.group}
+                      </p>
+                      <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-2">
+                        {loc?.title || item.title}
+                      </h2>
+                      <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                        {loc?.description || item.description}
+                      </p>
+                    </div>
 
-                  {item.isExternal ? (
-                    <a
-                      href={item.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-cyan)] hover:underline"
-                    >
-                      <span>{item.linkText}</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <Link
-                      to={item.href}
-                      className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-cyan)] hover:underline"
-                    >
-                      <span>{item.linkText}</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              ))}
+                    {item.isExternal ? (
+                      <a
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-cyan)] hover:underline"
+                      >
+                        <span>{loc?.linkText || item.linkText}</span>
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <Link
+                        to={item.href}
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-cyan)] hover:underline"
+                      >
+                        <span>{loc?.linkText || item.linkText}</span>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

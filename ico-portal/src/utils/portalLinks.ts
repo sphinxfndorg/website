@@ -1,7 +1,7 @@
 import type { SaleStageId } from '../types/spx';
 
 export function getPortalOrigin(): string {
-  if (window.location.hostname === 'sphinxfnd.org') return 'https://spx.sphinxfnd.org';
+  if (window.location.hostname === 'sphinxfnd.org') return 'https://investor.sphinxfnd.org';
   return window.location.origin;
 }
 

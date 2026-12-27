@@ -21,6 +21,8 @@ function StageConfigCard({ stage }: { stage: SaleStage }) {
   const [startDate, setStartDate] = useState(stage.startDate);
   const [endDate, setEndDate] = useState(stage.endDate);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const allocatedSpx = addDecimals(
     investments
@@ -30,19 +32,34 @@ function StageConfigCard({ stage }: { stage: SaleStage }) {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    const result = await updateSaleStage(stage.id, {
-      enabled,
-      status,
-      tokenPrice: tokenPrice.trim(),
-      minInvestmentUsdt: minInvestmentUsdt.trim(),
-      maxInvestmentUsdt: maxInvestmentUsdt.trim(),
-      tokenAllocationCap: tokenAllocationCap.trim(),
-      startDate,
-      endDate,
-    });
-    setSavedNotice(result.ok ? true : false);
-    if (!result.ok) window.alert(result.error || 'Unable to save stage.');
-    if (result.ok) window.setTimeout(() => setSavedNotice(false), 2500);
+    if (saving) return;
+    setSaveError('');
+    setSavedNotice(false);
+    if (startDate && endDate && endDate < startDate) {
+      setSaveError('End date must be on or after the start date.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await updateSaleStage(stage.id, {
+        enabled,
+        status,
+        tokenPrice: tokenPrice.trim(),
+        minInvestmentUsdt: minInvestmentUsdt.trim(),
+        maxInvestmentUsdt: maxInvestmentUsdt.trim(),
+        tokenAllocationCap: tokenAllocationCap.trim(),
+        startDate,
+        endDate,
+      });
+      if (result.ok) {
+        setSavedNotice(true);
+        window.setTimeout(() => setSavedNotice(false), 2500);
+      } else {
+        setSaveError(result.error || 'Unable to save stage.');
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -155,9 +172,12 @@ function StageConfigCard({ stage }: { stage: SaleStage }) {
       </div>
 
       <div className="pt-2 flex items-center justify-between gap-2">
-        <span className="text-xs text-emerald-400">
-          {savedNotice && (
-            <span className="inline-flex items-center gap-1">
+        <span className="text-xs">
+          {saveError && (
+            <span role="alert" className="text-rose-400">{saveError}</span>
+          )}
+          {!saveError && savedNotice && (
+            <span className="inline-flex items-center gap-1 text-emerald-400">
               <CheckCircle2 className="w-3.5 h-3.5" />
               Saved
             </span>
@@ -165,9 +185,10 @@ function StageConfigCard({ stage }: { stage: SaleStage }) {
         </span>
         <button
           type="submit"
-          className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium transition-colors"
+          disabled={saving}
+          className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-medium transition-colors"
         >
-          Update Stage
+          {saving ? 'Updating…' : 'Update Stage'}
         </button>
       </div>
     </form>

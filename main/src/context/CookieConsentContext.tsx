@@ -72,6 +72,9 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
 
   // Load optional analytics strictly after explicit user consent
   useEffect(() => {
+    if (GA_ID) {
+      (window as unknown as Record<string, unknown>)[`ga-disable-${GA_ID}`] = !preferences?.analytics;
+    }
     if (preferences?.analytics && GA_ID) {
       loadAnalyticsScript(GA_ID);
     }

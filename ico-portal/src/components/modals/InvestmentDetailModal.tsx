@@ -27,7 +27,15 @@ export function InvestmentDetailModal({
   if (!investment) return null;
 
   const networkInfo = treasuryConfig.networks[investment.network];
-  const explorerUrl = networkInfo?.explorerBaseUrl ? `${networkInfo.explorerBaseUrl}${investment.txHash}` : null;
+  const explorerUrl = (() => {
+    if (!networkInfo?.explorerBaseUrl) return null;
+    try {
+      const parsed = new URL(`${networkInfo.explorerBaseUrl}${encodeURIComponent(investment.txHash)}`);
+      return parsed.protocol === 'https:' ? parsed.href : null;
+    } catch {
+      return null;
+    }
+  })();
 
   return (
     <ModalShell
@@ -137,8 +145,10 @@ export function InvestmentDetailModal({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2 border-b border-slate-800/60">
               <span className="text-slate-400 shrink-0">Treasury Receiving Address</span>
               <div className="flex items-center gap-2 min-w-0">
-                <code className="font-mono text-slate-200 truncate">{investment.treasuryWallet}</code>
-                <CopyButton value={investment.treasuryWallet} compact />
+                <code className={`font-mono truncate ${investment.treasuryWallet?.trim() ? 'text-slate-200' : 'text-amber-300'}`}>
+                  {investment.treasuryWallet?.trim() || 'Not yet available'}
+                </code>
+                {investment.treasuryWallet?.trim() ? <CopyButton value={investment.treasuryWallet} compact /> : null}
               </div>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2">

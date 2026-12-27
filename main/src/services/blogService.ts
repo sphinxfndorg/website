@@ -1,28 +1,104 @@
-import { auth } from '../firebase';
 import { BLOG_ARTICLES, BlogArticle, BlogCategory } from '../data/blog';
 
-export type PostStatus = 'draft' | 'published';
-export const BLOG_CATEGORIES: BlogCategory[] = ['Protocol Updates','Engineering','Research','Cryptography','Ecosystem','Foundation Announcements'];
-export const BLOG_SCHEMA_LIMITS = { slugMin:3, slugMax:100, slugPattern:/^[a-z0-9]+(?:-[a-z0-9]+)*$/, idPattern:/^[A-Za-z0-9_-]+$/, titleMin:4,titleMax:160,publishedLabelMin:2,publishedLabelMax:48,readingTimeMin:3,readingTimeMax:24,authorMin:2,authorMax:80,summaryMin:10,summaryMax:500,contentMin:20,contentMax:40000,adminLabelMin:2,adminLabelMax:80,emailMin:5,emailMax:160,emailPattern:/^[^\s@]+@[^\s@]+\.[^\s@]+$/ } as const;
-export interface D1BlogPost { slug:string; title:string; category:BlogCategory; publishedLabel:string; readingTime:string; author:string; authorUid:string; summary:string; content:string; status:PostStatus; createdAtMs:number; updatedAtMs:number; source:'d1' }
-export interface UnifiedBlogPost { slug:string; title:string; category:BlogCategory; publishedLabel:string; readingTime:string; author:string; summary:string; content:string; status:PostStatus; updatedAtMs:number; source:'d1'|'baseline' }
-export interface AdminUserRecord { uid:string; label:string; email:string; addedByUid:string; createdAtMs:number }
-export interface BlogPostDraftInput { slug:string; title:string; category:BlogCategory; publishedLabel:string; readingTime:string; author:string; summary:string; content:string; status:PostStatus }
-export type MarkdownBlock = {type:'heading';text:string}|{type:'paragraph';text:string}|{type:'code';code:string};
-export function slugifyTitle(title:string):string{return title.toLowerCase().trim().replace(/[^a-z0-9\s-]/g,'').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,100)}
-export function estimateReadingTime(content:string):string{return `${Math.max(1,Math.ceil(content.trim().split(/\s+/).filter(Boolean).length/200))} min read`}
-export function convertStaticArticleToMarkdown(article:BlogArticle):string{return article.sections.map(sec=>[`## ${sec.heading}`,...sec.paragraphs,...(sec.codeBlock?[`\`\`\`\n${sec.codeBlock}\n\`\`\``]:[])].join('\n\n')).join('\n\n')}
-export function parseArticleMarkdown(raw:string):MarkdownBlock[]{const lines=raw.replace(/\r\n/g,'\n').split('\n');const out:MarkdownBlock[]=[];for(let i=0;i<lines.length;){const t=lines[i].trim();if(!t){i++;continue}if(t.startsWith('\`\`\`')){const code:string[]=[];for(i++;i<lines.length&&!lines[i].trim().startsWith('\`\`\`');i++)code.push(lines[i]);i++;out.push({type:'code',code:code.join('\n')});continue}if(/^#{2,3} /.test(t)){out.push({type:'heading',text:t.replace(/^#{2,3}\s+/, '')});i++;continue}const p=[t];for(i++;i<lines.length&&lines[i].trim()&&!/^#{2,3} /.test(lines[i].trim())&&!lines[i].trim().startsWith('\`\`\`');i++)p.push(lines[i].trim());out.push({type:'paragraph',text:p.join(' ')})}return out}
-export function getBaselineBlogPosts():UnifiedBlogPost[]{return BLOG_ARTICLES.map((a,i)=>({slug:a.slug,title:a.title,category:a.category,publishedLabel:a.publishedLabel,readingTime:a.readingTime,author:a.author,summary:a.summary,content:convertStaticArticleToMarkdown(a),status:'published',updatedAtMs:1700000000000-i*1000,source:'baseline'}))}
-export function validateBlogPostInput(input:BlogPostDraftInput):string|null { const s=input.slug.trim();const fields:[[string,number,number],...Array<[string,number,number]>]=[['title',4,160],['publishedLabel',2,48],['readingTime',3,24],['author',2,80],['summary',10,500],['content',20,40000]];if(s.length<3||s.length>100||!BLOG_SCHEMA_LIMITS.slugPattern.test(s))return 'Slug must be 3–100 lowercase characters using only letters, numbers, and hyphens.';for(const [key,min,max] of fields){const v=input[key as keyof BlogPostDraftInput];if(typeof v!=='string'||v.trim().length<min||v.trim().length>max)return `${key} must be ${min}–${max} characters.`}if(!BLOG_CATEGORIES.includes(input.category))return 'Select a valid protocol category.';return null }
-function readCsrfCookie(){return document.cookie.split(';').map((part)=>part.trim()).find((part)=>part.startsWith('admin_mfa_csrf='))?.slice('admin_mfa_csrf='.length)||''}
-async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{const user=auth.currentUser;if(path.startsWith('/api/admin/')&&!user)throw new Error('Sign in again to continue.');const headers=new Headers({'X-Portal-Request':'1'});if(body!==undefined)headers.set('Content-Type','application/json');if(user)headers.set('Authorization',`Bearer ${await user.getIdToken()}`);const csrf=readCsrfCookie();if(csrf)headers.set('X-CSRF-Token',decodeURIComponent(csrf));const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});let data:any;try{data=await response.json()}catch{data={}}if(!response.ok)throw new Error(typeof data.error==='string'?data.error:'The blog request failed.');return data as T}
-export async function fetchPublishedPosts(maxResults=50):Promise<UnifiedBlogPost[]>{const {posts}=await api<{posts:UnifiedBlogPost[]}>(`/api/blog?limit=${Math.max(1,Math.min(100,Math.floor(maxResults)))}`);return posts}
-export async function fetchPostBySlug(slug:string):Promise<UnifiedBlogPost|null>{if(!BLOG_SCHEMA_LIMITS.slugPattern.test(slug))return null;try{return (await api<{post:UnifiedBlogPost}>(`/api/blog/${encodeURIComponent(slug)}`)).post}catch{return null}}
-export async function fetchAllAdminPosts(maxResults=100):Promise<D1BlogPost[]>{return (await api<{posts:D1BlogPost[]}>(`/api/admin/blog?limit=${Math.min(100,maxResults)}`)).posts}
-export async function saveBlogPost(input:BlogPostDraftInput,mode:'create'|'update',_authorUid:string):Promise<void>{const error=validateBlogPostInput(input);if(error)throw new Error(error);await api(mode==='create'?'/api/admin/blog':`/api/admin/blog/${encodeURIComponent(input.slug)}`,mode==='create'?'POST':'PATCH',input)}
-export async function deleteBlogPost(slug:string):Promise<void>{await api(`/api/admin/blog/${encodeURIComponent(slug)}`,'DELETE')}
-export async function seedBaselineBriefings(_authorUid?:string):Promise<number>{return (await api<{imported:number}>('/api/admin/blog/import-baseline','POST',{posts:getBaselineBlogPosts()})).imported}
-export async function fetchDelegatedAdmins():Promise<AdminUserRecord[]>{return (await api<{admins:AdminUserRecord[]}>('/api/admin/blog/admins')).admins}
-export async function addDelegatedAdmin(params:{uid:string;label:string;email:string;addedByUid:string}):Promise<void>{await api('/api/admin/blog/admins','POST',params)}
-export async function removeDelegatedAdmin(uid:string):Promise<void>{await api(`/api/admin/blog/admins/${encodeURIComponent(uid)}`,'DELETE')}
+export type PostStatus = 'published';
+
+export const BLOG_CATEGORIES: BlogCategory[] = [
+  'Protocol Updates',
+  'Engineering',
+  'Research',
+  'Cryptography',
+  'Ecosystem',
+  'Foundation Announcements',
+];
+
+export interface UnifiedBlogPost {
+  slug: string;
+  title: string;
+  category: BlogCategory;
+  publishedLabel: string;
+  readingTime: string;
+  author: string;
+  summary: string;
+  content: string;
+  status: PostStatus;
+  source: 'codebase';
+}
+
+export type MarkdownBlock =
+  | { type: 'heading'; text: string }
+  | { type: 'paragraph'; text: string }
+  | { type: 'code'; code: string };
+
+export function convertStaticArticleToMarkdown(article: BlogArticle): string {
+  return article.sections
+    .map((sec) =>
+      [
+        `## ${sec.heading}`,
+        ...sec.paragraphs,
+        ...(sec.codeBlock ? [`\`\`\`\n${sec.codeBlock}\n\`\`\``] : []),
+      ].join('\n\n')
+    )
+    .join('\n\n');
+}
+
+export function parseArticleMarkdown(raw: string): MarkdownBlock[] {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const out: MarkdownBlock[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const t = lines[i].trim();
+    if (!t) {
+      i++;
+      continue;
+    }
+    if (t.startsWith('```')) {
+      const code: string[] = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith('```'); i++) {
+        code.push(lines[i]);
+      }
+      i++;
+      out.push({ type: 'code', code: code.join('\n') });
+      continue;
+    }
+    if (/^#{2,3} /.test(t)) {
+      out.push({ type: 'heading', text: t.replace(/^#{2,3}\s+/, '') });
+      i++;
+      continue;
+    }
+    const p = [t];
+    for (
+      i++;
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^#{2,3} /.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith('```');
+      i++
+    ) {
+      p.push(lines[i].trim());
+    }
+    out.push({ type: 'paragraph', text: p.join(' ') });
+  }
+  return out;
+}
+
+/**
+ * Returns all blog articles defined directly in the codebase (main/src/data/blog.ts).
+ * No admin backend, CMS database, or authentication is required to publish articles.
+ */
+export function getBaselineBlogPosts(): UnifiedBlogPost[] {
+  return BLOG_ARTICLES.map((a) => ({
+    slug: a.slug,
+    title: a.title,
+    category: a.category,
+    publishedLabel: a.publishedLabel,
+    readingTime: a.readingTime,
+    author: a.author,
+    summary: a.summary,
+    content: convertStaticArticleToMarkdown(a),
+    status: 'published',
+    source: 'codebase',
+  }));
+}
+
+export function getBlogPostBySlug(slug: string): UnifiedBlogPost | null {
+  return getBaselineBlogPosts().find((post) => post.slug === slug) ?? null;
+}

@@ -11,11 +11,14 @@
   <url><loc>https://sphinxfnd.org/roadmap</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
   <url><loc>https://sphinxfnd.org/foundation</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://sphinxfnd.org/resources</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://sphinxfnd.org/downloads</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
   <url><loc>https://sphinxfnd.org/blog</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
   <url><loc>https://sphinxfnd.org/blog/post-quantum-signature-architecture-sphincs-and-spxhash</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/blog/spx-ico-plan-genesis-supply-and-vesting-architecture</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://sphinxfnd.org/blog/spif-universal-sovereign-identity-address-specification</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://sphinxfnd.org/blog/pbft-finality-and-non-rsa-vdf-leader-randomness</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://sphinxfnd.org/blog/hybrid-kyber768-x25519-key-encapsulation-for-messaging</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://sphinxfnd.org/blog/wallet-and-vault-desktop-security-architecture</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://sphinxfnd.org/developers</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://sphinxfnd.org/security</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://sphinxfnd.org/community</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>

@@ -126,6 +126,8 @@ export interface NetworkTreasuryInfo {
   contractAddress: string;
   confirmationsRequired: number;
   explorerBaseUrl: string;
+  configured?: boolean;
+  availabilityLabel?: string;
 }
 
 export interface TreasuryConfig {

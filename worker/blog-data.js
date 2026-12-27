@@ -1,5 +1,6 @@
 import { sanitizeBlogHtml } from '../shared/blog-html-sanitizer.js';
-import { allowRecoveryAttempt, allowSetupAttempt, clearMfaCookies, currentAdminSession, handleMfa, issueMfaSessionResponse, startEnrollmentResponse, useRecoveryCode, verifyAdminCode } from './admin-mfa.js';
+import { allowRecoveryAttempt, allowSetupAttempt, clearMfaCookies, currentAdminSession, handleMfa, issueMfaSessionResponse, sha256, startEnrollmentResponse, useRecoveryCode, verifyAdminCode } from './admin-mfa.js';
+import { checkOpsRateLimit, sanitizeAuditDetails } from './ops.js';
 
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const FIREBASE_JWKS_CACHE_MS = 60 * 60 * 1000;
@@ -214,22 +215,27 @@ async function findRole(env, identity) {
   const allowlist = await env.DB.prepare(`SELECT firebase_uid AS uid,email,label FROM blog_admins
     WHERE firebase_uid=? AND email=? COLLATE NOCASE AND revoked_at IS NULL`).bind(identity.uid, identity.email).first();
   if (!allowlist) return null;
-  const primaryEmail = typeof env.BLOG_ADMIN_EMAIL === 'string' ? env.BLOG_ADMIN_EMAIL.trim().toLowerCase() : '';
+  const primaryEmail = typeof env.BOOTSTRAP_ADMIN_EMAIL === 'string' ? env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase() : '';
   if (primaryEmail && identity.email === primaryEmail) return { role: 'admin', label: allowlist.label || 'Primary administrator', isPrimary: true };
   return { role: 'editor', label: allowlist.label, isPrimary: false };
 }
 
 async function appendAudit(env, identity, action, target, details = '{}') {
   await env.DB.prepare(`INSERT INTO blog_audit_events (actor_uid,actor_email,action,target_id,details_json,created_at)
-    VALUES (?,?,?,?,?,?)`).bind(identity.uid, identity.email, action, target, details, new Date().toISOString()).run();
+    VALUES (?,?,?,?,?,?)`).bind(identity.uid, identity.email, action, target, sanitizeAuditDetails(details, 1000), new Date().toISOString()).run();
+}
+
+function safeDecodeComponent(value) {
+  try { return decodeURIComponent(value); }
+  catch { return null; }
 }
 
 async function publicBlogRequest(request, env, url) {
   if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
   const match = url.pathname.match(/^\/api\/blog\/([^/]+)$/);
   if (match) {
-    const slug = decodeURIComponent(match[1]);
-    if (slug.length > 100 || !SLUG_RE.test(slug)) return json({ error: 'Article not found.' }, 404);
+    const slug = safeDecodeComponent(match[1]);
+    if (!slug || slug.length > 100 || !SLUG_RE.test(slug)) return json({ error: 'Article not found.' }, 404);
     const row = await env.DB.prepare(`SELECT slug,title,category,published_label,reading_time,author,author_uid,summary,content,status,created_at,updated_at
       FROM blog_posts WHERE slug=? AND status='published'`).bind(slug).first();
     return row ? json({ post: mapPost(row) }) : json({ error: 'Article not found.' }, 404);
@@ -261,10 +267,16 @@ export async function handleBlogRequest(request, env, url) {
       const body = await readJson(request, 4096);
       if (!body || request.headers.get('Origin') !== new URL(request.url).origin || request.headers.get('X-Portal-Request') !== '1') return json({ error: 'Invalid request.' }, 403);
       if (!await allowSetupAttempt(env, request, 'blog-primary-bootstrap')) return json({ error: 'Too many setup attempts. Try again later.' }, 429);
-      const primaryEmail = typeof env.BLOG_ADMIN_EMAIL === 'string' ? env.BLOG_ADMIN_EMAIL.trim().toLowerCase() : '';
+      const primaryEmail = typeof env.BOOTSTRAP_ADMIN_EMAIL === 'string' ? env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase() : '';
       if (!primaryEmail || identity.email !== primaryEmail) return json({ error: 'Only the configured primary blog administrator can bootstrap this account.' }, 403);
       const existingPrimary = await env.DB.prepare('SELECT firebase_uid FROM blog_admins WHERE email=? COLLATE NOCASE').bind(primaryEmail).first();
       if (existingPrimary) return json({ error: 'The primary blog administrator is already provisioned. Use the existing editor enrollment or recovery process.' }, 409);
+      const setupToken = typeof body?.setupToken === 'string' ? body.setupToken : '';
+      if (setupToken.length < 32 || setupToken.length > 128) return json({ error: 'Enrollment setup token is invalid, expired, or already used.' }, 401);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      const validSetup = await env.DB.prepare("SELECT 1 AS valid FROM admin_mfa_setup_tokens WHERE token_hash=? AND system='blog' AND subject=? AND used_at IS NULL AND expires_at>?")
+        .bind(await sha256(setupToken), identity.uid, nowSeconds).first();
+      if (!validSetup) return json({ error: 'Enrollment setup token is invalid, expired, or already used.' }, 401);
       const createdAt = new Date().toISOString();
       try {
         await env.DB.prepare(`INSERT INTO blog_admins(firebase_uid,email,label,added_by_uid,created_at,revoked_at)
@@ -272,7 +284,7 @@ export async function handleBlogRequest(request, env, url) {
       } catch {
         return json({ error: 'The primary blog administrator could not be provisioned. Check whether an allowlist row already exists.' }, 409);
       }
-      const enrollment = await startEnrollmentResponse(env, 'blog', identity.uid, primaryEmail, body.setupToken, primaryEmail, 'admin');
+      const enrollment = await startEnrollmentResponse(env, 'blog', identity.uid, primaryEmail, setupToken, primaryEmail, 'admin');
       if (!enrollment.ok) {
         await env.DB.prepare('DELETE FROM blog_admins WHERE firebase_uid=? AND email=? COLLATE NOCASE AND added_by_uid=? AND created_at=? AND revoked_at IS NULL')
           .bind(identity.uid, primaryEmail, identity.uid, createdAt).run();
@@ -312,7 +324,6 @@ export async function handleBlogRequest(request, env, url) {
   if (!firebaseIdentity) return json({ error: 'A recent, verified Google sign-in is required.', code: 'invalid_identity' }, 401);
   if (firebaseIdentity.failure === 'reauth_required') return json({ error: 'Sign out and sign in with Google again; administrator authentication must be less than 10 minutes old.', code: firebaseIdentity.failure }, 401);
   if (firebaseIdentity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: firebaseIdentity.failure }, 401);
-  if (firebaseIdentity.failure === 'mfa_required') return json({ error: 'Complete Firebase multi-factor authentication before using the Blog CMS.', code: firebaseIdentity.failure }, 401);
   const accountStatus = await verifyFirebaseAccountStatus(firebaseIdentity, idToken, env);
   if (accountStatus.status !== 200) return json({ error: accountStatus.error, code: accountStatus.code }, accountStatus.status);
   const identity = firebaseIdentity;
@@ -323,6 +334,7 @@ export async function handleBlogRequest(request, env, url) {
   if (!role || role.role !== adminSession.role) return json({ error: 'Blog administrator role revoked.' }, 403);
 
   if (path === '/api/admin/blog/mfa/logout' && request.method === 'POST') {
+    if (!hasWriteOrigin(request)) return json({ error: 'Invalid request origin or missing CSRF header.' }, 403);
     await env.DB.prepare('DELETE FROM admin_mfa_sessions WHERE token_hash=?').bind(adminSession.token_hash).run();
     const headers = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
     for (const value of clearMfaCookies()) headers.append('set-cookie', value);
@@ -342,6 +354,7 @@ export async function handleBlogRequest(request, env, url) {
     }
     if (path === '/api/admin/blog/admins' && request.method === 'POST') {
       if (!hasWriteOrigin(request)) return json({ error: 'Invalid request origin or missing CSRF header.' }, 403);
+      if (!await checkOpsRateLimit(env, `blog-admin-add:${identity.uid}`, 20, 900)) return json({ error: 'Too many blog admin requests. Try again later.' }, 429);
       const body = await readJson(request, 8192);
       const uid = typeof body?.uid === 'string' ? body.uid.trim() : '';
       const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -362,8 +375,8 @@ export async function handleBlogRequest(request, env, url) {
     const adminMatch = path.match(/^\/api\/admin\/blog\/admins\/([^/]+)$/);
     if (adminMatch && request.method === 'DELETE') {
       if (!hasWriteOrigin(request)) return json({ error: 'Invalid request origin or missing CSRF header.' }, 403);
-      const uid = decodeURIComponent(adminMatch[1]);
-      if (!UID_RE.test(uid)) return json({ error: 'Invalid administrator ID.' }, 400);
+      const uid = safeDecodeComponent(adminMatch[1]);
+      if (!uid || !UID_RE.test(uid)) return json({ error: 'Invalid administrator ID.' }, 400);
       const now = new Date().toISOString();
       const result = await env.DB.prepare('UPDATE blog_admins SET revoked_at=? WHERE firebase_uid=? AND revoked_at IS NULL').bind(now, uid).run();
       if (!result.meta?.changes) return json({ error: 'Administrator not found.' }, 404);
@@ -401,6 +414,7 @@ export async function handleBlogRequest(request, env, url) {
 
   if (path === '/api/admin/blog' && request.method === 'POST') {
     if (!hasWriteOrigin(request)) return json({ error: 'Invalid request origin or missing CSRF header.' }, 403);
+    if (!await checkOpsRateLimit(env, `blog-write:${identity.uid}`, 60, 900)) return json({ error: 'Too many blog write requests. Try again later.' }, 429);
     const body = await readJson(request);
     const checked = validatePost(body);
     if (!checked.post) return json({ error: checked.error }, 400);
@@ -418,8 +432,8 @@ export async function handleBlogRequest(request, env, url) {
 
   const postMatch = path.match(/^\/api\/admin\/blog\/([^/]+)$/);
   if (postMatch) {
-    const slug = decodeURIComponent(postMatch[1]);
-    if (slug.length > 100 || !SLUG_RE.test(slug)) return json({ error: 'Invalid article slug.' }, 400);
+    const slug = safeDecodeComponent(postMatch[1]);
+    if (!slug || slug.length > 100 || !SLUG_RE.test(slug)) return json({ error: 'Invalid article slug.' }, 400);
     if (request.method === 'PATCH') {
       if (!hasWriteOrigin(request)) return json({ error: 'Invalid request origin or missing CSRF header.' }, 403);
       const body = await readJson(request);

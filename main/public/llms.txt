@@ -31,7 +31,7 @@ The project is under active development. Treat roadmap items, network integratio
 - Whitepaper: https://whitepaper.sphinxfnd.org
 - Explorer: https://blocks.sphinxfnd.org
 - Foundation subdomain: https://foundation.sphinxfnd.org
-- Portal: https://spx.sphinxfnd.org/
+- Portal: https://investor.sphinxfnd.org/
 - Source code: https://github.com/sphinxfndorg/protocol
 - License: https://github.com/sphinxfndorg/protocol/blob/main/LICENSE
 - Issues: https://github.com/sphinxfndorg/protocol/issues

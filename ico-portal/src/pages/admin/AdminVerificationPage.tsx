@@ -27,6 +27,7 @@ export function AdminVerificationPage() {
   const [adminNotes, setAdminNotes] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const filteredRecords = useMemo(() => {
     return investments.filter((inv) => {
@@ -56,7 +57,7 @@ export function AdminVerificationPage() {
   };
 
   const handleConfirmAction = async () => {
-    if (!actionTarget) return;
+    if (!actionTarget || busy) return;
     setFeedback(null);
 
     if (actionTarget.mode === 'verify' && !adminNotes.trim()) {
@@ -68,28 +69,33 @@ export function AdminVerificationPage() {
       return;
     }
 
-    if (actionTarget.mode === 'verify') {
-      const res = await verifyPayment(actionTarget.record.id, adminNotes);
-      if (!res.ok) {
-        setFeedback({ type: 'err', text: res.error ?? 'Verification failed.' });
+    setBusy(true);
+    try {
+      if (actionTarget.mode === 'verify') {
+        const res = await verifyPayment(actionTarget.record.id, adminNotes);
+        if (!res.ok) {
+          setFeedback({ type: 'err', text: res.error ?? 'Verification failed.' });
+        } else {
+          setFeedback({
+            type: 'ok',
+            text: `Manual review completed for ${actionTarget.record.id}. The database and audit log were updated.`,
+          });
+        }
       } else {
-        setFeedback({
-          type: 'ok',
-          text: `Manual review completed for ${actionTarget.record.id}. The database and audit log were updated.`,
-        });
+        const res = await rejectPayment(actionTarget.record.id, rejectionReason, adminNotes);
+        if (!res.ok) {
+          setFeedback({ type: 'err', text: res.error ?? 'Rejection failed.' });
+        } else {
+          setFeedback({
+            type: 'ok',
+            text: `Payment ${actionTarget.record.id} marked Rejected and excluded from confirmed allocations.`,
+          });
+        }
       }
-    } else {
-      const res = await rejectPayment(actionTarget.record.id, rejectionReason, adminNotes);
-      if (!res.ok) {
-        setFeedback({ type: 'err', text: res.error ?? 'Rejection failed.' });
-      } else {
-        setFeedback({
-          type: 'ok',
-          text: `Payment ${actionTarget.record.id} marked Rejected and excluded from confirmed allocations.`,
-        });
-      }
+      setActionTarget(null);
+    } finally {
+      setBusy(false);
     }
-    setActionTarget(null);
   };
 
   return (
@@ -322,14 +328,19 @@ export function AdminVerificationPage() {
               </button>
               <button
                 type="button"
-                onClick={handleConfirmAction}
-                className={`px-4 py-2 rounded-lg text-white font-medium ${
+                disabled={busy}
+                onClick={() => void handleConfirmAction()}
+                className={`px-4 py-2 rounded-lg text-white font-medium disabled:opacity-50 ${
                   actionTarget.mode === 'verify'
                     ? 'bg-emerald-600 hover:bg-emerald-500'
                     : 'bg-rose-600 hover:bg-rose-500'
                 }`}
               >
-                {actionTarget.mode === 'verify' ? 'Confirm Verification' : 'Confirm Rejection'}
+                {busy
+                  ? 'Processing…'
+                  : actionTarget.mode === 'verify'
+                    ? 'Confirm Verification'
+                    : 'Confirm Rejection'}
               </button>
             </div>
           </div>

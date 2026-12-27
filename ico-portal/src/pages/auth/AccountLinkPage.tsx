@@ -1,25 +1,145 @@
-import { ArrowUpRight, CheckCircle2, ShieldCheck } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowUpRight, ExternalLink, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { InvestorAuthWizard } from '../../components/auth/InvestorAuthWizard';
 import { SpxLogo } from '../../components/common/SpxLogo';
-import { registerEmail } from '../../services/firebase';
+import type { PortalUser } from '../../services/auth';
+import {
+  beginGoogleSignIn,
+  firebaseIdToken,
+  refreshVerified,
+  resolveGoogleRedirect,
+  sendVerificationEmail,
+} from '../../services/firebase';
+import { useSpxStore } from '../../store/useSpxStore';
+
+const SIPS0003_URL = 'https://github.com/sphinx-core/sips/tree/main/.github/workflows/sips0003';
 
 export function AccountLinkPage() {
-  const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [email, setEmail] = useState(params.get('email') || '');
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
+  const authenticateUser = useSpxStore((state) => state.authenticateUser);
+  const refreshPortal = useSpxStore((state) => state.refreshPortal);
   const [error, setError] = useState('');
-  const [sent, setSent] = useState(false);
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault(); setError('');
-    if (password !== confirmation) { setError('Passwords do not match.'); return; }
+  const [googleIdentity, setGoogleIdentity] = useState<{ idToken: string; email: string } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    resolveGoogleRedirect()
+      .then(async (result) => {
+        if (!alive || !result?.user) return;
+        if (!(await refreshVerified(result.user))) {
+          await sendVerificationEmail(result.user);
+          if (alive) setNotice('Please verify your Google account email, then continue again.');
+          return;
+        }
+        const idToken = await firebaseIdToken(result.user);
+        if (alive) setGoogleIdentity({ idToken, email: result.user.email || '' });
+      })
+      .catch((cause) => {
+        if (alive) setError(cause instanceof Error ? cause.message : 'Unable to verify Google sign-in.');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleGoogleRegister = async () => {
+    setError('');
     setBusy(true);
-    try { await registerEmail(email, password); setSent(true); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to create Firebase account.'); }
-    finally { setBusy(false); }
+    try {
+      await beginGoogleSignIn();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to start Google sign-in.');
+      setBusy(false);
+    }
   };
-  return <main className="min-h-screen bg-[#07080d] px-5 py-10 text-slate-100"><div className="mx-auto max-w-xl"><SpxLogo /><section className="mt-16 rounded-2xl border border-slate-800 bg-[#0d1018] p-8"><div className="mb-5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-cyan-200"><ShieldCheck className="h-4 w-4" /> Invite-only registration</div><h1 className="text-3xl font-semibold text-white">{sent ? 'Verify your email' : 'Create your Firebase account'}</h1><p className="mt-3 text-sm leading-6 text-slate-400">{sent ? 'Firebase sent a verification email. Verify it, then sign in. The Worker grants portal access only if that verified email has an active D1 invitation.' : 'Use the exact email address your administrator invited. Creating a Firebase account does not itself grant portal access.'}</p>{sent ? <div className="mt-6"><CheckCircle2 className="mb-4 h-8 w-8 text-emerald-300" /><button onClick={() => navigate('/login', { replace: true })} className="h-12 w-full rounded-lg bg-cyan-300 font-bold text-slate-950">Continue to sign in</button></div> : <form onSubmit={submit} className="mt-6 space-y-4"><label className="block space-y-2 text-sm"><span>Email address</span><input required type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-white" /></label><label className="block space-y-2 text-sm"><span>Password</span><input required minLength={8} maxLength={256} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-white" /></label><label className="block space-y-2 text-sm"><span>Confirm password</span><input required minLength={8} maxLength={256} type="password" autoComplete="new-password" value={confirmation} onChange={(e) => setConfirmation(e.target.value)} className="h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-white" /></label>{error && <p role="alert" className="text-sm text-rose-300">{error}</p>}<button disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 font-bold text-slate-950">{busy ? 'Creating account…' : 'Create account and send verification'} {!busy && <ArrowUpRight className="h-4 w-4" />}</button></form>}<p className="mt-6 text-sm text-slate-400">Already registered? <Link className="text-cyan-300 underline" to="/login">Sign in</Link></p></section></div></main>;
+
+  const handleComplete = async (user: PortalUser) => {
+    setGoogleIdentity(null);
+    authenticateUser(user);
+    await refreshPortal();
+    navigate('/', { replace: true });
+  };
+
+  return (
+    <main className="relative isolate min-h-screen flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100">
+      <div aria-hidden="true" className="bg-protocol-grid pointer-events-none absolute inset-0 opacity-60" />
+
+      <div className={`relative w-full ${googleIdentity ? 'max-w-xl' : 'max-w-lg'} rounded-2xl border border-slate-800/90 bg-[#0d1018] p-8 sm:p-10 shadow-2xl space-y-6`}>
+        <div className="flex items-center justify-between">
+          <SpxLogo />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-widest text-cyan-300">
+            <ShieldCheck className="w-3.5 h-3.5" /> Register
+          </span>
+        </div>
+
+        {googleIdentity ? (
+          <InvestorAuthWizard
+            mode="register"
+            idToken={googleIdentity.idToken}
+            userEmail={googleIdentity.email}
+            onComplete={handleComplete}
+            onCancel={() => {
+              setGoogleIdentity(null);
+              setError('');
+            }}
+          />
+        ) : (
+          <>
+            <div className="space-y-2">
+              <h1 className="font-display text-2xl font-semibold text-white">
+                Register with Google account
+              </h1>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Password registration is disabled. Verify your invited identity with Google Sign-In,
+                then save your server-generated{' '}
+                <a
+                  href={SIPS0003_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-300 underline inline-flex items-center gap-0.5"
+                >
+                  SIPS-0003
+                  <ExternalLink className="w-3 h-3" />
+                </a>{' '}
+                128-bit 12-word passphrase, connect Google Authenticator, and download 10 single-use
+                80-bit recovery codes.
+              </p>
+            </div>
+
+            {notice && (
+              <div role="status" className="rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-3.5 py-2.5 text-xs text-cyan-200">
+                {notice}
+              </div>
+            )}
+
+            {error && (
+              <div role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleGoogleRegister()}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 text-sm font-bold text-slate-950 hover:bg-cyan-200 disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <span>{busy ? 'Opening Google Sign-In…' : 'Continue with Google'}</span>
+              {!busy && <ArrowUpRight className="w-4 h-4" />}
+            </button>
+
+            <p className="text-center text-xs text-slate-400 pt-2 border-t border-slate-800">
+              Already registered?{' '}
+              <Link to="/login" className="text-cyan-300 font-medium hover:underline">
+                Sign in
+              </Link>
+            </p>
+          </>
+        )}
+      </div>
+    </main>
+  );
 }

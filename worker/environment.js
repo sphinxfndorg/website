@@ -1,6 +1,6 @@
 const ENVIRONMENTS = Object.freeze({
-  production: Object.freeze({ siteDomain: 'spx.sphinxfnd.org', portalOrigin: 'https://spx.sphinxfnd.org', adminDomain: 'adm.sphinxfnd.org' }),
-  staging: Object.freeze({ siteDomain: 'spx-staging.sphinxfnd.org', portalOrigin: 'https://spx-staging.sphinxfnd.org', adminDomain: 'adm-staging.sphinxfnd.org' }),
+  production: Object.freeze({ siteDomain: 'investor.sphinxfnd.org', portalOrigin: 'https://investor.sphinxfnd.org', adminDomain: 'treasury.sphinxfnd.org' }),
+  staging: Object.freeze({ siteDomain: 'investor-staging.sphinxfnd.org', portalOrigin: 'https://investor-staging.sphinxfnd.org', adminDomain: 'treasury-staging.sphinxfnd.org' }),
 });
 
 export function portalEnvironment(env) {

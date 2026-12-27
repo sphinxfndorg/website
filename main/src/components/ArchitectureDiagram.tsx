@@ -2,16 +2,22 @@ import { useState } from 'react';
 import { ExternalLink, Layers } from 'lucide-react';
 import { ARCHITECTURE_LAYERS, ArchitectureLayer } from '../data/protocol';
 import { StatusLabel } from './StatusLabel';
+import { useLanguage } from '../context/LanguageContext';
+import { ARCHITECTURE_I18N } from '../data/i18nContent';
 
 export function ArchitectureDiagram() {
+  const { language } = useLanguage();
+  const copy = ARCHITECTURE_I18N[language];
   const [activeLayer, setActiveLayer] = useState<ArchitectureLayer>(ARCHITECTURE_LAYERS[3]);
+  const activeLocalized = copy.layers[activeLayer.id];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Stacked Layers */}
-      <div className="lg:col-span-7 space-y-2" role="listbox" aria-label="Sphinx Protocol architecture layers">
+      <div className="lg:col-span-7 space-y-2" role="listbox" aria-label={copy.ariaLabel}>
         {ARCHITECTURE_LAYERS.map((layer) => {
           const isSelected = activeLayer.id === layer.id;
+          const loc = copy.layers[layer.id];
           return (
             <button
               key={layer.id}
@@ -32,7 +38,7 @@ export function ArchitectureDiagram() {
                 </span>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
-                    {layer.name}
+                    {loc?.name || layer.name}
                   </div>
                   <div className="font-mono text-xs text-[var(--text-muted)] truncate">
                     {layer.shortTag}
@@ -50,24 +56,24 @@ export function ArchitectureDiagram() {
         <div className="flex items-center justify-between gap-3 mb-4">
           <div className="inline-flex items-center gap-2 font-mono text-xs text-[var(--accent-cyan)]">
             <Layers className="w-4 h-4" aria-hidden="true" />
-            <span>Layer 0{activeLayer.layerOrder} Specification</span>
+            <span>{copy.specLabel.replace('{n}', String(activeLayer.layerOrder))}</span>
           </div>
           <StatusLabel status={activeLayer.status} />
         </div>
 
         <h3 className="text-xl font-semibold text-[var(--text-primary)] mb-2">
-          {activeLayer.name}
+          {activeLocalized?.name || activeLayer.name}
         </h3>
         <p className="font-mono text-xs text-[var(--text-muted)] mb-4">
           {activeLayer.shortTag}
         </p>
         <p className="text-sm text-[var(--text-secondary)] leading-relaxed mb-5">
-          {activeLayer.summary}
+          {activeLocalized?.summary || activeLayer.summary}
         </p>
 
         <div className="border-t border-[var(--border-subtle)] pt-4 mb-5">
           <h4 className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)] mb-3">
-            Documented Components
+            {copy.componentsHeading}
           </h4>
           <ul className="space-y-2 text-sm text-[var(--text-secondary)]">
             {activeLayer.details.map((detail) => (
@@ -85,7 +91,7 @@ export function ArchitectureDiagram() {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--accent-cyan)] hover:underline"
         >
-          <span>Inspect in GitHub Repository</span>
+          <span>{copy.inspectRepo}</span>
           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
         </a>
       </div>
