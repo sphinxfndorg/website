@@ -23,7 +23,7 @@ export function PortalNavbar() {
     <header className="sticky top-0 z-40 border-b border-slate-800 bg-[#07080d]/95 text-slate-100 backdrop-blur">
       <div className="mx-auto flex h-[72px] max-w-[1720px] items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
         <a href={siteOrigin} aria-label="Sphinx Protocol home" className="flex shrink-0 items-center gap-3">
-          <img src="/logo.png" alt="" className="h-10 w-10 rounded-md object-contain" />
+          <img src={new URL('../../assets/sphinx-logo.jpg', import.meta.url).href} alt="" className="h-10 w-10 rounded-md object-contain" />
           <span className="font-display text-lg font-semibold tracking-wide">SPHINX</span>
         </a>
 
