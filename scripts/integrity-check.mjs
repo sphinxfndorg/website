@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 const origin = new URL(process.env.INTEGRITY_ORIGIN || 'https://sphinxfnd.org');
-const portalOrigin = new URL(process.env.INTEGRITY_PORTAL_ORIGIN || 'https://spx.sphinxfnd.org');
+const portalOrigin = new URL(process.env.INTEGRITY_PORTAL_ORIGIN || 'https://investor.sphinxfnd.org');
 if (origin.protocol !== 'https:') throw new Error('INTEGRITY_ORIGIN must use HTTPS.');
 if (portalOrigin.protocol !== 'https:') throw new Error('INTEGRITY_PORTAL_ORIGIN must use HTTPS.');
 

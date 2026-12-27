@@ -167,7 +167,7 @@ function mergeCookies(existingCookie, res) {
   return [...map.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
-function req(path, { method = 'GET', body, cookie = '', headers = {}, host = 'https://spx.sphinxfnd.org' } = {}) {
+function req(path, { method = 'GET', body, cookie = '', headers = {}, host = 'https://investor.sphinxfnd.org' } = {}) {
   const h = new Headers(headers);
   if (cookie) h.set('Cookie', cookie);
   if (method !== 'GET' && !h.has('X-Portal-Request')) h.set('X-Portal-Request', '1');
@@ -191,13 +191,12 @@ beforeEach(() => {
     DB: db,
     APP_ENV: 'production',
     PAYMENTS_ENABLED: 'false',
-    SPIF_SITE_DOMAIN: 'spx.sphinxfnd.org',
-    PORTAL_ORIGIN: 'https://spx.sphinxfnd.org',
-    PORTAL_ADMIN_DOMAIN: 'adm.sphinxfnd.org',
+    SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org',
+    PORTAL_ORIGIN: 'https://investor.sphinxfnd.org',
+    PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org',
     FIREBASE_PROJECT_ID: 'sphinx-fnd',
     FIREBASE_WEB_API_KEY: 'test-firebase-key',
     BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL,
-    BLOG_ADMIN_EMAIL: ADMIN_EMAIL,
     BLOG_REQUIRE_MFA: 'false',
     MFA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64url'),
     AUTH_PEPPER: PEPPER_TEST_VALUE,
@@ -581,7 +580,7 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
   await db.prepare("INSERT INTO admin_mfa_sessions(token_hash,csrf_hash,system,subject,email,role,expires_at,created_at) VALUES(?,?,'blog',?,?,'admin',?,?)")
     .bind(await sha256(blogSess), await sha256(blogCsrf), blogUid, ADMIN_EMAIL, blogNow + 1800, blogNow).run();
   const blogToken = await signGoogleToken(blogUid, ADMIN_EMAIL);
-  const blogLogoutNoOrigin = await worker.fetch(new Request('https://spx.sphinxfnd.org/api/admin/blog/mfa/logout', {
+  const blogLogoutNoOrigin = await worker.fetch(new Request('https://investor.sphinxfnd.org/api/admin/blog/mfa/logout', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${blogToken}`,

@@ -8,7 +8,7 @@ const DROP_CONTENT_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed
 const APPROVED_IMAGE_ORIGINS = new Set([
   'https://sphinxfnd.org',
   'https://www.sphinxfnd.org',
-  'https://spx.sphinxfnd.org',
+  'https://investor.sphinxfnd.org',
 ]);
 function isRelativeUrl(value) {
   if (!value || value.startsWith('//') || value.includes('\\') || /[\u0000-\u0020]/.test(value)) return false;

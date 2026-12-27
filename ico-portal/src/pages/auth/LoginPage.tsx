@@ -28,7 +28,7 @@ const SIPS0003_URL = 'https://github.com/sphinx-core/sips/tree/main/.github/work
 export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const isAdminHost = ['adm.sphinxfnd.org', 'adm-staging.sphinxfnd.org'].includes(
+  const isAdminHost = ['treasury.sphinxfnd.org', 'treasury-staging.sphinxfnd.org'].includes(
     window.location.hostname.toLowerCase()
   );
   const authenticateUser = useSpxStore((state) => state.authenticateUser);

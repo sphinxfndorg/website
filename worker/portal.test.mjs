@@ -110,18 +110,17 @@ let db;
 let env;
 beforeEach(() => {
   db = makeDb();
-  env = { DB: db, BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', SPIF_SITE_DOMAIN: 'spx.sphinxfnd.org', PORTAL_ORIGIN: 'https://spx.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'adm.sphinxfnd.org' };
+  env = { DB: db, BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org', PORTAL_ORIGIN: 'https://investor.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org' };
   env.FIREBASE_PROJECT_ID = 'sphinx-fnd';
   env.FIREBASE_WEB_API_KEY = 'test-firebase-web-api-key';
   env.AUTH_PEPPER = 'test-worker-secret-pepper-value-at-least-32-bytes-long!!';
   env.AUTH_PEPPER_VERSION = '1';
   env.BLOG_REQUIRE_MFA = 'false';
-  env.BLOG_ADMIN_EMAIL = 'blog-admin@example.test';
   firebaseAccountOverride = null;
   investorAuthCreds.clear();
 });
 
-async function firebaseJwt({ uid = 'firebase-admin-uid', email = 'blog-admin@example.test', emailVerified = true, iss = 'https://securetoken.google.com/sphinx-fnd', aud = 'sphinx-fnd', exp, authTime, iat, provider = 'google.com', secondFactor, mutateSignature = false } = {}) {
+async function firebaseJwt({ uid = 'firebase-admin-uid', email = ADMIN_EMAIL, emailVerified = true, iss = 'https://securetoken.google.com/sphinx-fnd', aud = 'sphinx-fnd', exp, authTime, iat, provider = 'google.com', secondFactor, mutateSignature = false } = {}) {
   const enc = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
   const header = enc({ alg: 'RS256', typ: 'JWT', kid: 'test-firebase-key' });
   const now = Math.floor(Date.now() / 1000);
@@ -133,12 +132,12 @@ async function firebaseJwt({ uid = 'firebase-admin-uid', email = 'blog-admin@exa
   return `Bearer ${input}.${mutateSignature ? `${encodedSignature[0] === 'A' ? 'B' : 'A'}${encodedSignature.slice(1)}` : encodedSignature}`;
 }
 
-function allowBlogAdmin(uid = 'firebase-admin-uid', email = 'blog-admin@example.test', label = 'Primary administrator') {
+function allowBlogAdmin(uid = 'firebase-admin-uid', email = ADMIN_EMAIL, label = 'Primary administrator') {
   db.raw.prepare(`INSERT INTO blog_admins(firebase_uid,email,label,added_by_uid,created_at,revoked_at) VALUES(?,?,?,?,?,NULL)`)
     .run(uid, email, label, uid, new Date().toISOString());
 }
 
-async function createBlogAdminMfaSession(uid = 'firebase-admin-uid', email = 'blog-admin@example.test') {
+async function createBlogAdminMfaSession(uid = 'firebase-admin-uid', email = ADMIN_EMAIL) {
   allowBlogAdmin(uid, email);
   const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
   db.raw.prepare(`INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'blog',?,?,NULL,?)`)
@@ -156,7 +155,7 @@ async function createBlogAdminMfaSession(uid = 'firebase-admin-uid', email = 'bl
   return { cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}`, secret, recoveryCodes: activated.value.recoveryCodes };
 }
 
-async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip = '192.0.2.10', host = 'spx.sphinxfnd.org', authorization } = {}) {
+async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip = '192.0.2.10', host = 'investor.sphinxfnd.org', authorization } = {}) {
   const headers = new Headers({ origin: `https://${host}`, 'CF-Connecting-IP': ip });
   if (method !== 'GET') {
     headers.set('content-type', 'application/json');
@@ -403,16 +402,16 @@ test('blog admin requires the Firebase second-factor claim when MFA enforcement 
 test('blog admin rejects revoked, disabled, mismatched, and unallowlisted Firebase accounts', async () => {
   allowBlogAdmin();
   const token = await firebaseJwt();
-  firebaseAccountOverride = { body: { users: [{ localId: 'firebase-admin-uid', email: 'blog-admin@example.test', emailVerified: true, disabled: true, validSince: '0' }] } };
+  firebaseAccountOverride = { body: { users: [{ localId: 'firebase-admin-uid', email: ADMIN_EMAIL, emailVerified: true, disabled: true, validSince: '0' }] } };
   const disabled = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
   assert.equal(disabled.response.status, 401);
 
-  firebaseAccountOverride = { body: { users: [{ localId: 'firebase-admin-uid', email: 'blog-admin@example.test', emailVerified: true, disabled: false, validSince: String(Math.floor(Date.now() / 1000) + 1) }] } };
+  firebaseAccountOverride = { body: { users: [{ localId: 'firebase-admin-uid', email: ADMIN_EMAIL, emailVerified: true, disabled: false, validSince: String(Math.floor(Date.now() / 1000) + 1) }] } };
   const revoked = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
   assert.equal(revoked.response.status, 401);
   assert.equal(revoked.value.code, 'revoked_identity');
 
-  firebaseAccountOverride = { body: { users: [{ localId: 'another-uid', email: 'blog-admin@example.test', emailVerified: true, disabled: false, validSince: '0' }] } };
+  firebaseAccountOverride = { body: { users: [{ localId: 'another-uid', email: ADMIN_EMAIL, emailVerified: true, disabled: false, validSince: '0' }] } };
   const mismatch = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
   assert.equal(mismatch.response.status, 401);
 
@@ -432,7 +431,7 @@ test('blog admin fails closed when Firebase account status lookup is unavailable
 });
 
 test('API responses carry the security header policy', async () => {
-  const response = await worker.fetch(new Request('https://spx.sphinxfnd.org/api/auth/me'), env, {});
+  const response = await worker.fetch(new Request('https://investor.sphinxfnd.org/api/auth/me'), env, {});
   assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
@@ -616,7 +615,7 @@ test('the SPX subdomain serves the portal app at root and deep links', async () 
   const assetPaths = [];
   env.ASSETS = { fetch: async (request) => { assetPaths.push(new URL(request.url).pathname); return new Response('portal app'); } };
   for (const path of ['/', '/login', '/register', '/invite/example-token', '/reset-password/example-token', '/ico-portal-assets/']) {
-    const response = await worker.fetch(new Request(`https://spx.sphinxfnd.org${path}`), env, {});
+    const response = await worker.fetch(new Request(`https://investor.sphinxfnd.org${path}`), env, {});
     assert.equal(response.status, 200);
     assert.equal(await response.text(), 'portal app');
   }
@@ -634,7 +633,7 @@ test('D1 invitation allowlist binds the first verified Firebase UID and rejects 
   const admin = await login(ADMIN_EMAIL, '');
   const invite = await createInvite(admin.cookie, 'Bound Investor', 'bound@example.test');
   const uid = portalUid('bound@example.test');
-  // Password provider tokens are strictly rejected on spx.sphinxfnd.org
+  // Password provider tokens are strictly rejected on investor.sphinxfnd.org
   const pwRejected = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('bound@example.test', { provider: 'password' }), body: {} });
   assert.equal(pwRejected.response.status, 401);
   // First Google sign-in + full 4-step registration binds the verified Firebase UID and issues hardened session cookie
@@ -730,7 +729,7 @@ test('SPIF challenge is single-use, expires, and stays unverified without the re
   const issued = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address } });
   assert.equal(issued.response.status, 201, JSON.stringify(issued.value));
   assert.equal(issued.value.proofVerificationAvailable, false);
-  assert.match(issued.value.challenge, /^SPHINX:SPIF-OWNERSHIP:V1\nsite=spx\.sphinxfnd\.org\nchain_id=7331\n/);
+  assert.match(issued.value.challenge, /^SPHINX:SPIF-OWNERSHIP:V1\nsite=investor\.sphinxfnd\.org\nchain_id=7331\n/);
   assert.match(issued.value.challenge, /\ninvestor_id=.+\nspif_address=SPIF /);
   assert.match(issued.value.challenge, /\nnonce=[A-Za-z0-9_-]{43}\nexpires_at=\d+$/);
   assert.equal(db.raw.prepare('SELECT spif_status FROM investors WHERE email=?').get('spif@example.test').spif_status, 'unverified');
@@ -762,18 +761,18 @@ test('SPIF challenge uses only the site domain assigned to the Worker environmen
   const address = `SPIF ${Array(16).fill('1234').join(' ')}`;
 
   env.APP_ENV = 'staging';
-  env.SPIF_SITE_DOMAIN = 'spx-staging.sphinxfnd.org';
-  env.PORTAL_ORIGIN = 'https://spx-staging.sphinxfnd.org';
-  env.PORTAL_ADMIN_DOMAIN = 'adm-staging.sphinxfnd.org';
-  const staging = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address }, host: 'spx-staging.sphinxfnd.org' });
+  env.SPIF_SITE_DOMAIN = 'investor-staging.sphinxfnd.org';
+  env.PORTAL_ORIGIN = 'https://investor-staging.sphinxfnd.org';
+  env.PORTAL_ADMIN_DOMAIN = 'treasury-staging.sphinxfnd.org';
+  const staging = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address }, host: 'investor-staging.sphinxfnd.org' });
   assert.equal(staging.response.status, 201, JSON.stringify(staging.value));
-  assert.match(staging.value.challenge, /\nsite=spx-staging\.sphinxfnd\.org\n/);
+  assert.match(staging.value.challenge, /\nsite=investor-staging\.sphinxfnd\.org\n/);
 
   env.APP_ENV = 'production';
-  env.SPIF_SITE_DOMAIN = 'spx-staging.sphinxfnd.org';
-  env.PORTAL_ORIGIN = 'https://spx.sphinxfnd.org';
-  env.PORTAL_ADMIN_DOMAIN = 'adm.sphinxfnd.org';
-  const invalidConfig = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address }, host: 'spx.sphinxfnd.org' });
+  env.SPIF_SITE_DOMAIN = 'investor-staging.sphinxfnd.org';
+  env.PORTAL_ORIGIN = 'https://investor.sphinxfnd.org';
+  env.PORTAL_ADMIN_DOMAIN = 'treasury.sphinxfnd.org';
+  const invalidConfig = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address }, host: 'investor.sphinxfnd.org' });
   assert.equal(invalidConfig.response.status, 503);
   assert.equal(db.raw.prepare('SELECT spif_address FROM investors WHERE id=?').get(investorId).spif_address, address);
 });
@@ -904,7 +903,7 @@ test('foundation subdomain serves photos from /fnd/images with root fallback and
   assert.deepEqual(seen, ['/assets/favicon.png', '/site.webmanifest']);
 });
 
-test('adm.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verified Google Sign-In', async () => {
+test('treasury.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verified Google Sign-In', async () => {
   env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
   const now = Math.floor(Date.now() / 1000);
   db.raw.prepare("INSERT INTO users(id,email,name,role,firebase_uid,status,created_at) VALUES(?,?,?,'admin',?,'active',?)")
@@ -916,7 +915,7 @@ test('adm.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verifi
 
   const legacyAttempt = await call('/api/auth/session', {
     method: 'POST',
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'sphinxfnd@gmail.com', provider: 'google.com' }),
     body: {},
   });
@@ -924,7 +923,7 @@ test('adm.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verifi
 
   const passwordOwnerAttempt = await call('/api/auth/session', {
     method: 'POST',
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     authorization: await firebaseJwt({ uid: 'uid-owner', email: 'foundersphinx@gmail.com', provider: 'password' }),
     body: {},
   });
@@ -932,7 +931,7 @@ test('adm.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verifi
 
   const validOwnerAttempt = await call('/api/auth/session', {
     method: 'POST',
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     authorization: await firebaseJwt({ uid: 'uid-owner', email: 'foundersphinx@gmail.com', provider: 'google.com' }),
     body: {},
   });
@@ -943,14 +942,14 @@ test('adm.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verifi
   env.BOOTSTRAP_ADMIN_EMAIL = 'sphinxfnd@gmail.com';
   const overriddenAttempt = await call('/api/auth/session', {
     method: 'POST',
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'sphinxfnd@gmail.com', provider: 'google.com' }),
     body: {},
   });
   assert.equal(overriddenAttempt.response.status, 403);
 });
 
-test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery codes on adm.sphinxfnd.org', async () => {
+test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery codes on treasury.sphinxfnd.org', async () => {
   env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
   const now = Math.floor(Date.now() / 1000);
   const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
@@ -964,7 +963,7 @@ test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery co
   });
   const start = await call('/api/auth/bootstrap-admin', {
     method: 'POST',
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     authorization: authHeader,
     body: { setupToken },
   });
@@ -977,7 +976,7 @@ test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery co
 
   const activate = await call('/api/auth/admin/mfa/enroll/activate', {
     method: 'POST',
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     cookie: `admin_mfa_enrollment=${enrollmentCookie}`,
     body: { code: await totpCode(start.value.secret) },
   });
@@ -990,7 +989,7 @@ test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery co
   assert.ok(session && csrf);
 
   const me = await call('/api/auth/me', {
-    host: 'adm.sphinxfnd.org',
+    host: 'treasury.sphinxfnd.org',
     cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}`,
   });
   assert.equal(me.response.status, 200, JSON.stringify(me.value));
@@ -1662,7 +1661,7 @@ test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 W
     Buffer.from([0x22, 0x58, 0x20]), yBytes,
   ]);
   const credId = Buffer.from('test-cred-id-0001');
-  const rpHash = createHash('sha256').update('spx.sphinxfnd.org').digest();
+  const rpHash = createHash('sha256').update('investor.sphinxfnd.org').digest();
   const flags = Buffer.from([0x45]); // UP | UV | AT
   const signCount0 = Buffer.alloc(4);
   const aaguid = Buffer.alloc(16);
@@ -1671,7 +1670,7 @@ test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 W
   const attPrefix = Buffer.from([0xa1, 0x68, ...Buffer.from('authData'), 0x58, authData.length]);
   const attestationObject = Buffer.concat([attPrefix, authData]).toString('base64url');
   const regClientData = Buffer.from(JSON.stringify({
-    type: 'webauthn.create', challenge: regOpts.value.options.challenge, origin: 'https://spx.sphinxfnd.org',
+    type: 'webauthn.create', challenge: regOpts.value.options.challenge, origin: 'https://investor.sphinxfnd.org',
   })).toString('base64url');
 
   const regVerify = await call('/api/auth/passkey/register/verify', {
@@ -1696,7 +1695,7 @@ test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 W
   const authOpts = await call('/api/auth/passkey/auth/options', { method: 'POST', cookie: admin1.cookie, body: {} });
   assert.equal(authOpts.response.status, 200);
   const authClientDataBytes = Buffer.from(JSON.stringify({
-    type: 'webauthn.get', challenge: authOpts.value.options.challenge, origin: 'https://spx.sphinxfnd.org',
+    type: 'webauthn.get', challenge: authOpts.value.options.challenge, origin: 'https://investor.sphinxfnd.org',
   }));
   const authCount1 = Buffer.from([0, 0, 0, 1]);
   const getAuthData = Buffer.concat([rpHash, Buffer.from([0x05]), authCount1]); // UP | UV
@@ -1798,7 +1797,7 @@ test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, pep
   db.raw.prepare("INSERT INTO investors(id,user_id,name,email,wallet_address,preferred_network,registration_date) VALUES('inv-strict','u-inv-strict','Strict Investor','strict@example.test','0x1234567890123456789012345678901234567890','Ethereum (ERC-20)',?)")
     .run(new Date().toISOString());
 
-  // 1) Password tokens rejected everywhere on BOTH spx.sphinxfnd.org and adm.sphinxfnd.org
+  // 1) Password tokens rejected everywhere on BOTH investor.sphinxfnd.org and treasury.sphinxfnd.org
   const pwInvToken = await firebaseJwt({ uid: 'uid-pw-inv', email: 'strict@example.test', provider: 'password' });
   for (const path of ['/api/auth/session', '/api/auth/investor/register/start', '/api/auth/investor/login/start']) {
     const r = await call(path, { method: 'POST', authorization: pwInvToken, body: {} });
@@ -1964,10 +1963,10 @@ test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, pep
   db.raw.prepare("INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)")
     .run(await sha256(setupToken), 'foundersphinx@gmail.com', now + 3600, now);
   const googleAdminToken = await firebaseJwt({ uid: 'uid-founder-audit', email: 'foundersphinx@gmail.com', provider: 'google.com' });
-  const admStart = await call('/api/auth/bootstrap-admin', { method: 'POST', host: 'adm.sphinxfnd.org', authorization: googleAdminToken, body: { setupToken } });
+  const admStart = await call('/api/auth/bootstrap-admin', { method: 'POST', host: 'treasury.sphinxfnd.org', authorization: googleAdminToken, body: { setupToken } });
   assert.equal(admStart.response.status, 200);
   const admEnrollCookie = `admin_mfa_enrollment=${admStart.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1]}`;
-  const admAct = await call('/api/auth/admin/mfa/enroll/activate', { method: 'POST', host: 'adm.sphinxfnd.org', cookie: admEnrollCookie, body: { code: await totpCode(admStart.value.secret) } });
+  const admAct = await call('/api/auth/admin/mfa/enroll/activate', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admEnrollCookie, body: { code: await totpCode(admStart.value.secret) } });
   assert.equal(admAct.response.status, 200);
   assert.equal(admAct.value.recoveryCodes.length, 10);
   for (const code of admAct.value.recoveryCodes) assert.match(code, recoveryAlphabet);
@@ -1978,15 +1977,15 @@ test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, pep
   const legacyCodeHash = await sha256(`ico:${admRow.id}:LEGACY123456`);
   db.raw.prepare("INSERT INTO admin_mfa_recovery_codes(code_hash,system,subject,used_at,created_at,pepper_version,salt,revoked_at) VALUES(?,'ico',?,NULL,?,NULL,NULL,NULL)")
     .run(legacyCodeHash, admRow.id, now);
-  const admChall = await call('/api/auth/session', { method: 'POST', host: 'adm.sphinxfnd.org', authorization: googleAdminToken, body: {} });
+  const admChall = await call('/api/auth/session', { method: 'POST', host: 'treasury.sphinxfnd.org', authorization: googleAdminToken, body: {} });
   const admChallCookie = `admin_mfa_challenge=${admChall.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1]}`;
-  assert.equal((await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'adm.sphinxfnd.org', cookie: admChallCookie, body: { code: 'LEGACY123456' } })).response.status, 401);
+  assert.equal((await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admChallCookie, body: { code: 'LEGACY123456' } })).response.status, 401);
 
   // Admin can regenerate 10 fresh 80-bit codes using a fresh TOTP code (owner NOT locked out)
   const admCred = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=?").get(admRow.id);
   const regenCounter = Math.max(Math.floor(Date.now() / 30_000), admCred.last_counter + 1);
   const regen = await call('/api/auth/admin/mfa/recovery-codes/regenerate', {
-    method: 'POST', host: 'adm.sphinxfnd.org', cookie: admSessionCookie,
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admSessionCookie,
     body: { code: await totpCode(admStart.value.secret, regenCounter * 30_000) },
   });
   assert.equal(regen.response.status, 200, JSON.stringify(regen.value));
@@ -2001,7 +2000,7 @@ test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, pep
   assert.equal((await call(`/api/auth/investor/recovery-hold/${holdId}/complete`, { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 409);
   db.raw.prepare('UPDATE recovery_holds SET unlock_after_ms=? WHERE id=?').run(Date.now() - 1000, holdId);
   assert.equal((await call(`/api/auth/investor/recovery-hold/${holdId}/complete`, { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 409);
-  assert.equal((await call(`/api/admin/recovery-holds/${holdId}/approve`, { method: 'POST', host: 'adm.sphinxfnd.org', cookie: admSessionCookie, body: {} })).response.status, 200);
+  assert.equal((await call(`/api/admin/recovery-holds/${holdId}/approve`, { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admSessionCookie, body: {} })).response.status, 200);
   const holdDone = await call(`/api/auth/investor/recovery-hold/${holdId}/complete`, { method: 'POST', authorization: googleInvToken, body: {} });
   assert.equal(holdDone.response.status, 200);
   assert.equal(holdDone.value.reEnrollmentRequired, true);

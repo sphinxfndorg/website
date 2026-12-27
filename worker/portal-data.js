@@ -1331,7 +1331,7 @@ export async function handlePortalData(request, env, url, user) {
       if (String(error?.message).includes('UNIQUE')) return fail('An account already exists for this email.', 409);
       throw error;
     }
-    const portalOrigin = env.PORTAL_ORIGIN || 'https://spx.sphinxfnd.org';
+    const portalOrigin = env.PORTAL_ORIGIN || 'https://investor.sphinxfnd.org';
     return json({ investorId: id, inviteUrl: `${portalOrigin}/register?email=${encodeURIComponent(email)}` }, 201);
   }
 

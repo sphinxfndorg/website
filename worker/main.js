@@ -167,7 +167,7 @@ function isAllowedAdminIdentity(env, url, email) {
   const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!normalized) return false;
   const configured = typeof env.BOOTSTRAP_ADMIN_EMAIL === 'string' ? env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase() : '';
-  if (url.hostname.toLowerCase() === 'adm.sphinxfnd.org') {
+  if (url.hostname.toLowerCase() === 'treasury.sphinxfnd.org') {
     return normalized === STRICT_ADMIN_EMAIL && (!configured || configured === STRICT_ADMIN_EMAIL);
   }
   return configured ? normalized === configured : normalized === STRICT_ADMIN_EMAIL;
@@ -358,7 +358,7 @@ function securityHeaders(response, hostname, env) {
     `script-src ${scriptSources}`,
     `style-src 'self' https://fonts.googleapis.com ${inlineStyleHashes.join(' ')}`,
     "style-src-attr 'unsafe-inline'",
-    "img-src 'self' data: blob: https://www.sphinxfnd.org https://spx.sphinxfnd.org",
+    "img-src 'self' data: blob: https://www.sphinxfnd.org https://investor.sphinxfnd.org",
     "font-src 'self' data: https://fonts.gstatic.com",
     `connect-src ${connectSources}`,
     "frame-src 'self' https://accounts.google.com https://www.google.com https://www.recaptcha.net https://sphinx-fnd.firebaseapp.com",
