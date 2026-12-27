@@ -118,18 +118,18 @@ SPHINCS+ Public Key
       {
         heading: 'Supply Architecture: Fixed Cap and Long-Horizon Emission',
         paragraphs: [
-          'SPX is the native utility coin of Sphinx Chain, with a hard maximum supply of To be announced and base unit precision of To be announced = 10^18 nSPX (nano SPX), displayed across nSPX, gSPX, and SPX denominations. At Mainnet Genesis, To be announced (To be announced of max supply) is initialized across documented protocol, foundation, contributor, and community reserves.',
-          'The remaining To be announced (To be announced of max supply) is reserved for post-genesis emission over 10+ years, distributed progressively to validators and ecosystem participants with a halving-like reduction schedule every two years. No arbitrary post-genesis minting authority is planned outside the deterministic emission curve.',
+          'SPX is the native utility coin of Sphinx Chain, with a hard maximum supply of 5,000,000,000 SPX and base unit precision of 1 SPX = 10^18 nSPX (nano SPX), displayed across nSPX, gSPX, and SPX denominations. At Mainnet Genesis, 1,240,000,000 SPX (24.8% of max supply) is initialized across documented protocol, foundation, contributor, and community reserves.',
+          'The remaining 3,760,000,000 SPX (75.2% of max supply) is reserved for post-genesis emission over 10+ years, distributed progressively to validators and ecosystem participants with a halving-like reduction schedule every two years. No arbitrary post-genesis minting authority is planned outside the deterministic emission curve.',
         ],
-        codeBlock: `SPX Maximum Supply:          To be announced (To be announced)
-  Genesis Supply:            To be announced ( To be announced)
-  Post-Genesis Mining Pool:  To be announced ( To be announced, 10+ yr schedule)
-Base Precision:              To be announced = 1,000,000,000,000,000,000 nSPX`,
+        codeBlock: `SPX Maximum Supply:          5,000,000,000 SPX (100.0%)
+  Genesis Supply:            1,240,000,000 SPX ( 24.8%)
+  Post-Genesis Mining Pool:  3,760,000,000 SPX ( 75.2%, 10+ yr schedule)
+Base Precision:              1 SPX = 1,000,000,000,000,000,000 nSPX`,
       },
       {
         heading: 'Genesis Allocation Pools and Reconciliation Gate',
         paragraphs: [
-          'The documented Genesis allocation table outlines core reserves dedicated to long-term stewardship: SPHINX Foundation (To be announced), Development Fund (To be announced), Public ICO Pool (To be announced), Co-Founders (To be announced), Contributors (To be announced), Community Airdrops (To be announced), Campaigns (To be announced), and Lead Founder (To be announced).',
+          'The documented Genesis allocation table outlines core reserves dedicated to long-term stewardship: SPHINX Foundation (300,000,000 SPX), Development Fund (200,000,000 SPX), Public ICO Pool (200,000,000 SPX), Co-Founders (95,000,000 SPX), Contributors (90,000,000 SPX), Community Airdrops (90,000,000 SPX), Campaigns (35,000,000 SPX), and Lead Founder (30,000,000 SPX).',
           'Before any sale batch can be activated, exact seller-pool sources for the three funding batches remain intentionally blank in the portal backend. That safeguard ensures no automated allocation can accidentally draw from an unconfirmed pool or ship before documented genesis totals and batch caps are formally reconciled in writing by the Foundation.',
         ],
       },
@@ -140,9 +140,9 @@ Base Precision:              To be announced = 1,000,000,000,000,000,000 nSPX`,
         ],
         codeBlock: `Batch                 | Draft Allocation | Draft Price | Vesting Schedule
 ----------------------+------------------+-------------+-----------------------------------
-Batch 1: Angel Round  | To be announced  | To be announced  | 6-mo cliff + 18-mo linear vesting
-Batch 2: Private Sale | To be announced  | To be announced  | 3-mo cliff + 12-mo linear vesting
-Batch 3: Public ICO   | To be announced  | To be announced  | Unlocked at post-mainnet TGE`,
+Batch 1: Angel Round  | 200,000,000 SPX  | $0.060 USD  | 6-mo cliff + 18-mo linear vesting
+Batch 2: Private Sale | 250,000,000 SPX  | $0.240 USD  | 3-mo cliff + 12-mo linear vesting
+Batch 3: Public ICO   | 300,000,000 SPX  | $0.528 USD  | Unlocked at post-mainnet TGE`,
       },
       {
         heading: 'Why Vesting Cliffs Protect Network Alignment',

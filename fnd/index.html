@@ -997,29 +997,457 @@
 </section>
 
 <!-- ── TRANSPARENCY ─────────────────────────────── -->
-<section class="section" style="background: var(--bg2);" id="transparency">
+<section class="section" style="background: var(--bg2);">
   <div class="container">
     <div class="sec-eyebrow">◉ TRANSPARENCY</div>
-    <h2 class="sec-title">SPX Supply and Allocation</h2>
-    <p class="sec-desc">SPX supply, genesis allocations, sale caps, token prices, and fundraising targets: To be announced. No public token sale is currently active.</p>
+    <h2 class="sec-title">Genesis Supply Allocation</h2>
+    <p class="sec-desc">The Sphinx Foundation operates with full transparency on coins allocation, governance, and treasury management. Total genesis supply: 1,240,000,000 SPX (24.8% of 5B max supply).</p>
+
     <div class="transp-grid">
+      <!-- Founders -->
       <div class="transp-card reveal">
-        <div class="transp-card-label">Total Supply</div>
-        <div class="transp-card-val">To be announced</div>
+        <div class="transp-card-label">👑 Founders (Lead + 4)</div>
+        <div class="transp-card-val">125,000,000 SPX</div>
+        <div class="transp-card-desc">10.08% of genesis (2.5% of max). <strong>16.7% sold</strong> — 83.3% locked in 4-year vesting with 12-month cliff + charity.</div>
       </div>
+
+      <!-- Development Fund -->
       <div class="transp-card reveal">
-        <div class="transp-card-label">Genesis Allocations</div>
-        <div class="transp-card-val">To be announced</div>
+        <div class="transp-card-label">⚙️ Development Fund</div>
+        <div class="transp-card-val">200,000,000 SPX</div>
+        <div class="transp-card-desc">16.13% of genesis (4% of max). <strong>25% sold</strong> / 75% kept for module development (10,000 SPX per module, 3,000+ modules).</div>
       </div>
+
+      <!-- Contributors -->
       <div class="transp-card reveal">
-        <div class="transp-card-label">Sale Caps</div>
-        <div class="transp-card-val">To be announced</div>
+        <div class="transp-card-label">🤝 Contributors</div>
+        <div class="transp-card-val">90,000,000 SPX</div>
+        <div class="transp-card-desc">7.26% of genesis (1.8% of max). <strong>16.7% sold</strong> / 83.3% kept for team, advisors, partners, milestone-based vesting.</div>
       </div>
+
+      <!-- SPHINX Foundation -->
       <div class="transp-card reveal">
-        <div class="transp-card-label">Token Prices and Raise Targets</div>
-        <div class="transp-card-val">To be announced</div>
+        <div class="transp-card-label">🏛️ SPHINX Foundation</div>
+        <div class="transp-card-val">300,000,000 SPX</div>
+        <div class="transp-card-desc">24.19% of genesis (6% of max). <strong>0% sold — fully kept</strong> for ecosystem grants, R&D, liquidity provision, and sustainability.</div>
+      </div>
+
+      <!-- Campaigns -->
+      <div class="transp-card reveal">
+        <div class="transp-card-label">📢 Campaigns</div>
+        <div class="transp-card-val">35,000,000 SPX</div>
+        <div class="transp-card-desc">2.82% of genesis (0.7% of max). <strong>57% sold</strong> / 43% kept for marketing, partnerships, and awareness campaigns.</div>
+      </div>
+
+      <!-- Community Airdrops -->
+      <div class="transp-card reveal">
+        <div class="transp-card-label">🎁 Community Airdrops</div>
+        <div class="transp-card-val">90,000,000 SPX</div>
+        <div class="transp-card-desc">7.26% of genesis (1.8% of max). <strong>0% sold — fully kept</strong> for free user distribution, testnet rewards, and adoption incentives.</div>
+      </div>
+
+      <!-- Public ICO Pool -->
+      <div class="transp-card reveal">
+        <div class="transp-card-label">🌍 Public ICO Pool</div>
+        <div class="transp-card-val">200,000,000 SPX</div>
+        <div class="transp-card-desc">16.13% of genesis (4% of max). <strong>50% sold</strong> / 50% kept for future public sale rounds.</div>
+      </div>
+
+      <!-- Reserve / Unsold -->
+      <div class="transp-card reveal">
+        <div class="transp-card-label">📦 Reserve / Unsold</div>
+        <div class="transp-card-val">200,000,000 SPX</div>
+        <div class="transp-card-desc">16.13% of genesis (4% of max). <strong>0% sold</strong> — reserved for future ecosystem needs, emergencies, and strategic initiatives.</div>
       </div>
     </div>
+
+    <!-- Total Summary Row -->
+    <div class="transp-summary reveal" style="margin-top: 32px; padding: 20px; background: var(--bg3); border-radius: 16px; text-align: center;">
+      <div style="display: flex; justify-content: center; gap: 24px 48px; flex-wrap: wrap; min-width: 0;">
+        <div><strong style="color: var(--accent);">Total Genesis Supply</strong><br>1,240,000,000 SPX</div>
+        <div><strong style="color: var(--accent);">% of Max Supply</strong><br>24.8%</div>
+        <div><strong style="color: var(--accent);">Total Sold in Rounds</strong><br>200,000,000 SPX (16.1% of genesis)</div>
+        <div><strong style="color: var(--accent);">Total Kept</strong><br>1,040,000,000 SPX (83.9% of genesis)</div>
+      </div>
+    </div>
+
+    <div class="transp-grid" style="margin-top: 32px;">
+      <div class="transp-card reveal">
+        <div class="transp-card-label">📜 License</div>
+        <div class="transp-card-val">MIT License</div>
+        <div class="transp-card-desc">All protocol code is open source under MIT License. Auditable, forkable, and community-owned.</div>
+      </div>
+      <div class="transp-card reveal">
+        <div class="transp-card-label">🗳️ Governance Model</div>
+        <div class="transp-card-val">Community-Led</div>
+        <div class="transp-card-desc">Protocol parameter changes and upgrade proposals governed by SPX token holders through on-chain voting.</div>
+      </div>
+      <div class="transp-card reveal">
+        <div class="transp-card-label">⏳ Founder Vesting</div>
+        <div class="transp-card-val">4 Years + 12-Month Cliff</div>
+        <div class="transp-card-desc">All founder allocations (125M SPX) vest quarterly over 4 years with 12-month cliff + mandatory charity contribution.</div>
+      </div>
+      <div class="transp-card reveal">
+        <div class="transp-card-label">💰 Funding Rounds Sold</div>
+        <div class="transp-card-val">200,000,000 SPX</div>
+        <div class="transp-card-desc">Angel Round (30M @ $0.06) + Private Sale (70M @ $0.24) + Public ICO (100M @ $0.36) = $50.4M raised.</div>
+      </div>
+    </div>
+
+    <!-- ── SOURCE BREAKDOWN TABLES ────────────────────────── -->
+    <div class="transp-row-3 transp-row-first">
+
+      <!-- Angel Round Source Breakdown -->
+      <div class="transp-card reveal" style="border-color: rgba(212,160,23,0.3);">
+        <div class="transp-card-label">👼 Angel Round (30M SPX)</div>
+        <div style="font-size: 0.75rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Founder (Lead)</span>
+            <span style="color: var(--gold2);">5,000,000 (4%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Co-founders (4)</span>
+            <span style="color: var(--gold2);">10,000,000 (8%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Development Fund</span>
+            <span style="color: var(--gold2);">10,000,000 (5%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0;">
+            <span>Contributors</span>
+            <span style="color: var(--gold2);">5,000,000 (5.6%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 6px 0; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; color: var(--text1);">
+            <span>Total</span>
+            <span style="color: var(--gold);">30,000,000 SPX</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Private Sale Source Breakdown -->
+      <div class="transp-card reveal" style="border-color: rgba(100,100,200,0.3);">
+        <div class="transp-card-label">💎 Private Sale (70M SPX)</div>
+        <div style="font-size: 0.75rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Development Fund</span>
+            <span style="color: var(--gold2);">30,000,000 (15%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Contributors</span>
+            <span style="color: var(--gold2);">10,000,000 (11.1%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Campaigns</span>
+            <span style="color: var(--gold2);">20,000,000 (57%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0;">
+            <span>Public ICO Pool</span>
+            <span style="color: var(--gold2);">10,000,000 (5%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 6px 0; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; color: var(--text1);">
+            <span>Total</span>
+            <span style="color: var(--gold);">70,000,000 SPX</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Public ICO Source Breakdown -->
+      <div class="transp-card reveal" style="border-color: rgba(76,175,80,0.3);">
+        <div class="transp-card-label">🌍 Public ICO (100M SPX)</div>
+        <div style="font-size: 0.75rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border);">
+            <span>Public ICO Pool</span>
+            <span style="color: var(--gold2);">90,000,000 (45%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 4px 0;">
+            <span>Development Fund</span>
+            <span style="color: var(--gold2);">10,000,000 (5%)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 6px 0; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; color: var(--text1);">
+            <span>Total</span>
+            <span style="color: var(--gold);">100,000,000 SPX</span>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.7rem; color: var(--text3);">
+            <span style="color: var(--accent);">📌</span> SPHINX Foundation (300M SPX) is NOT sold in any round.
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── SOLD VS KEPT SUMMARY ────────────────────────────── -->
+    <div class="transp-row-2">
+
+      <div class="transp-card reveal">
+        <div class="transp-card-label">📊 Sold vs Kept Summary</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Founder (Lead)</span>
+            <span style="color: var(--gold2);">16.7% Sold / 83.3% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Co-founders</span>
+            <span style="color: var(--gold2);">10.5% Sold / 89.5% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Development Fund</span>
+            <span style="color: var(--gold2);">25% Sold / 75% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Contributors</span>
+            <span style="color: var(--gold2);">16.7% Sold / 83.3% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>SPHINX Foundation</span>
+            <span style="color: var(--gold2);">0% Sold / 100% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Campaigns</span>
+            <span style="color: var(--gold2);">57% Sold / 43% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Community Airdrops</span>
+            <span style="color: var(--gold2);">0% Sold / 100% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Public ICO Pool</span>
+            <span style="color: var(--gold2);">50% Sold / 50% Kept</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>Reserve</span>
+            <span style="color: var(--gold2);">0% Sold / 100% Kept</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="transp-card reveal">
+        <div class="transp-card-label">📋 What Remains After All Sales</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Founder (Lead)</span>
+            <span style="color: var(--gold2);">25,000,000 SPX (Vesting)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Co-founders (4)</span>
+            <span style="color: var(--gold2);">85,000,000 SPX (Vesting)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Development Fund</span>
+            <span style="color: var(--gold2);">150,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Contributors</span>
+            <span style="color: var(--gold2);">75,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>SPHINX Foundation</span>
+            <span style="color: var(--gold2);">300,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Campaigns</span>
+            <span style="color: var(--gold2);">15,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Community Airdrops</span>
+            <span style="color: var(--gold2);">90,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Public ICO Pool</span>
+            <span style="color: var(--gold2);">100,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>Reserve / Unsold</span>
+            <span style="color: var(--gold2);">200,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 6px 0; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; color: var(--text1);">
+            <span>Total Remaining</span>
+            <span style="color: var(--gold);">1,040,000,000 SPX</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── VESTING SCHEDULES ────────────────────────────────── -->
+    <div class="transp-row-3">
+
+      <!-- Founders Vesting -->
+      <div class="transp-card reveal" style="border-color: rgba(212,160,23,0.2);">
+        <div class="transp-card-label">⏳ Founders Vesting</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Cliff</span>
+            <span style="color: var(--gold2);">12 months — 0%</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Month 12</span>
+            <span style="color: var(--gold2);">25% (25% cumulative)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Month 24</span>
+            <span style="color: var(--gold2);">25% (50% cumulative)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Month 36</span>
+            <span style="color: var(--gold2);">25% (75% cumulative)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>Month 48</span>
+            <span style="color: var(--gold2);">25% (100% cumulative)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 6px 0; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; color: var(--text1);">
+            <span>Total Vesting Period</span>
+            <span style="color: var(--gold);">4 Years</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Development Fund Model -->
+      <div class="transp-card reveal" style="border-color: rgba(100,100,200,0.15);">
+        <div class="transp-card-label">⚙️ Development Fund Model</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Total Fund</span>
+            <span style="color: var(--gold2);">200,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Sold in Rounds</span>
+            <span style="color: var(--gold2);">50,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Kept for Development</span>
+            <span style="color: var(--gold2);">150,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Module Price</span>
+            <span style="color: var(--gold2);">10,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Modules Required</span>
+            <span style="color: var(--gold2);">3,000 total</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>First 2 Years</span>
+            <span style="color: var(--gold2);">2,000 modules</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SPHINX Foundation Use Cases -->
+      <div class="transp-card reveal" style="border-color: rgba(76,175,80,0.15);">
+        <div class="transp-card-label">🏛️ Foundation Use Cases</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Ecosystem Grants</span>
+            <span style="color: var(--gold2);">120,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Liquidity Provision</span>
+            <span style="color: var(--gold2);">60,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>R&amp;D</span>
+            <span style="color: var(--gold2);">50,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Strategic Partnerships</span>
+            <span style="color: var(--gold2);">30,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Emergency Reserve</span>
+            <span style="color: var(--gold2);">20,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>Buybacks (optional)</span>
+            <span style="color: var(--gold2);">20,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 6px 0; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; color: var(--text1);">
+            <span>Total</span>
+            <span style="color: var(--gold);">300,000,000 SPX</span>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.65rem; color: var(--text3);">
+            <span style="color: var(--accent);">🔐</span> Multi-sig wallet (5-of-9) · Quarterly transparency reports · Community oversight committee
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── COMMUNITY AIRDROPS ────────────────────────────────── -->
+    <div class="transp-row-2">
+
+      <div class="transp-card reveal">
+        <div class="transp-card-label">🎁 Community Airdrops (90M SPX)</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Phase 1: Genesis</span>
+            <span style="color: var(--gold2);">20,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Phase 2: Adoption</span>
+            <span style="color: var(--gold2);">20,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Phase 3: Staking</span>
+            <span style="color: var(--gold2);">25,000,000 SPX</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>Phase 4: Engagement</span>
+            <span style="color: var(--gold2);">25,000,000 SPX</span>
+          </div>
+          <div style="margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 0.65rem; color: var(--text3);">
+            • No vesting · Sybil resistance · Proof-of-humanity verification · Gradual release over 12 months
+          </div>
+        </div>
+      </div>
+
+      <!-- Contributors Breakdown -->
+      <div class="transp-card reveal">
+        <div class="transp-card-label">🤝 Contributors Breakdown</div>
+        <div style="font-size: 0.7rem; color: var(--text3); margin-top: 8px;">
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Legal</span>
+            <span style="color: var(--gold2);">10,000,000 SPX (2 yr vesting)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Advisors</span>
+            <span style="color: var(--gold2);">15,000,000 SPX (2 yr vesting)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>CSO</span>
+            <span style="color: var(--gold2);">15,000,000 SPX (3 yr vesting)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <span>Partners</span>
+            <span style="color: var(--gold2);">25,000,000 SPX (Milestone-based)</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span>Managers</span>
+            <span style="color: var(--gold2);">25,000,000 SPX (2 yr vesting)</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── MODULE CATEGORIES ──────────────────────────────────── -->
+    <div style="margin-top: 32px;">
+      <div class="transp-card reveal">
+        <div class="transp-card-label">📦 Module Categories (3,000 Modules @ 10,000 SPX each = 30M SPX)</div>
+        <div class="module-cats">
+          <div class="module-cats-grid">
+            <div><span style="color: var(--gold2);">500</span><br>Core Protocol</div>
+            <div><span style="color: var(--gold2);">600</span><br>Smart Contracts</div>
+            <div><span style="color: var(--gold2);">400</span><br>Wallet &amp; SDK</div>
+            <div><span style="color: var(--gold2);">500</span><br>Cryptographic</div>
+            <div><span style="color: var(--gold2);">300</span><br>USI Integration</div>
+            <div><span style="color: var(--gold2);">200</span><br>Documentation</div>
+            <div><span style="color: var(--gold2);">500</span><br>Security Audits</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </div>
 </section>
 <!-- ── PEOPLE ────────────────────────────────────── -->
@@ -1434,7 +1862,7 @@
       <div class="contact-card reveal">
         <div class="contact-card-icon">💰</div>
         <div class="contact-card-title">Invest</div>
-        <div class="contact-card-desc">Sale prices, caps, and minimum participation: To be announced. No sale is currently open.</div>
+        <div class="contact-card-desc">Angel Round ($0.06/SPX) and Private Sale ($0.24/SPX) are open for mission-aligned early investors. Minimum $25K for Angel, $100K for Private.</div>
         <a href="mailto:hi@sphinxfnd.org?subject=Investment Inquiry" class="contact-card-link">Request Access →</a>
       </div>
 

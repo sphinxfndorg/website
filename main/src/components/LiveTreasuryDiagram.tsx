@@ -323,9 +323,7 @@ export function LiveTreasuryDiagram() {
               </p>
               <p className="text-xs text-[var(--text-secondary)] tabular-nums">
                 {formatPct(data.totals.percentTotalSaleSold)} {copy.ofCap}{' '}
-                {toNum(data.totals.totalSaleCapSpx) > 0
-                  ? `${formatNumber(data.totals.totalSaleCapSpx, 0)} SPX`
-                  : 'To be announced'}
+                {formatNumber(data.totals.totalSaleCapSpx, 0)} SPX
               </p>
             </div>
 
@@ -351,7 +349,7 @@ export function LiveTreasuryDiagram() {
               </p>
               <p className="text-xs text-[var(--text-secondary)] tabular-nums">
                 {activeStage
-                  ? `${toNum(activeStage.priceUsdt) > 0 ? `$${activeStage.priceUsdt} / SPX` : 'To be announced'} · ${formatPct(activeStage.percentOfStageSold)} ${copy.soldShort}`
+                  ? `$${activeStage.priceUsdt} / SPX · ${formatPct(activeStage.percentOfStageSold)} ${copy.soldShort}`
                   : copy.noStageOpen}
               </p>
             </div>
@@ -627,7 +625,7 @@ export function LiveTreasuryDiagram() {
               <div className="space-y-3">
                 {data.stages.map((stage) => {
                   const meta = [stage.status];
-                  meta.push(toNum(stage.priceUsdt) > 0 ? `$${stage.priceUsdt} / SPX` : 'To be announced');
+                  if (toNum(stage.priceUsdt) > 0) meta.push(`$${stage.priceUsdt} / SPX`);
                   if (stage.startDate || stage.endDate) {
                     meta.push(`${stage.startDate || 'TBD'} to ${stage.endDate || 'TBD'} UTC`);
                   }

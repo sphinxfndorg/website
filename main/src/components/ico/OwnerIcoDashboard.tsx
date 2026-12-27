@@ -430,7 +430,7 @@ export function OwnerIcoDashboard({ user, activeTab }: OwnerIcoDashboardProps) {
                   </p>
                 </div>
                 <span className="text-[11px] font-mono text-[var(--accent-cyan)]">
-                  SPHINX Foundation allocation and sale status: To be announced
+                  SPHINX Foundation (300,000,000 SPX) is locked — 0% sold in any round
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -766,7 +766,7 @@ export function OwnerIcoDashboard({ user, activeTab }: OwnerIcoDashboardProps) {
                       {sellerBalanced ? ' (Matched)' : ' (Mismatch — adjust allocations or sync cap)'}
                     </span>
                     <span className="text-[var(--text-muted)]">
-                      SPHINX Foundation sale allocation: To be announced
+                      SPHINX Foundation (300M SPX) excluded from sale
                     </span>
                   </div>
                 </div>

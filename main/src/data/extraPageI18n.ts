@@ -195,12 +195,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: 'Kampanye',
     'Founder (Lead)': 'Pendiri (Utama)',
     'Pending owner batch breakdown': 'Menunggu rincian batch pemilik',
+    '0% Sold (Community Distribution)': '0% Terjual (Distribusi Komunitas)',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       'Dikhususkan untuk riset sumber terbuka, hibah, dan pengelolaan jangka panjang.',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       'Rekayasa protokol modular, audit keamanan, dan pemeliharaan SDK.',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final 200M/250M/300M seller split awaits owner confirmation.':
+      'Pool ICO Publik Genesis awal; pembagian penjual 200M/250M/300M menunggu konfirmasi pemilik.',
     'Subject to 4-year vesting with 12-month cliff.':
       'Tunduk pada vesting 4 tahun dengan cliff 12 bulan.',
     'Core engineering and research contributors.':
@@ -215,12 +216,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: '生态活动',
     'Founder (Lead)': '首席创始人',
     'Pending owner batch breakdown': '待所有者确认批次细分',
+    '0% Sold (Community Distribution)': '0% 已售（社区分发）',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       '专用于开源研究、资助计划与长期生态托管。',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       '模块化协议工程开发、安全审计与 SDK 维护。',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final 200M/250M/300M seller split awaits owner confirmation.':
+      '原始创世公开 ICO 池；最终 200M/250M/300M 卖方分配待所有者确认。',
     'Subject to 4-year vesting with 12-month cliff.':
       '适用 4 年归属期与 12 个月悬崖期。',
     'Core engineering and research contributors.': '核心工程与研究贡献者。',
@@ -233,12 +235,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: 'Campañas',
     'Founder (Lead)': 'Fundador (Principal)',
     'Pending owner batch breakdown': 'Pendiente de desglose del propietario',
+    '0% Sold (Community Distribution)': '0% Vendido (Distribución comunitaria)',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       'Dedicado a investigación abierta, subvenciones y custodia a largo plazo.',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       'Ingeniería modular del protocolo, auditorías y mantenimiento del SDK.',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final 200M/250M/300M seller split awaits owner confirmation.':
+      'Fondo ICO público génesis original; el reparto 200M/250M/300M espera confirmación del propietario.',
     'Subject to 4-year vesting with 12-month cliff.':
       'Sujeto a vesting de 4 años con cliff de 12 meses.',
     'Core engineering and research contributors.':
@@ -253,12 +256,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: 'Campagnes',
     'Founder (Lead)': 'Fondateur (Principal)',
     'Pending owner batch breakdown': 'En attente de répartition du propriétaire',
+    '0% Sold (Community Distribution)': '0 % Vendu (Distribution communautaire)',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       'Dédié à la recherche open-source, aux subventions et à la gouvernance à long terme.',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       'Ingénierie modulaire du protocole, audits et maintenance du SDK.',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final 200M/250M/300M seller split awaits owner confirmation.':
+      'Réserve ICO publique genèse d’origine ; la répartition 200M/250M/300M attend confirmation.',
     'Subject to 4-year vesting with 12-month cliff.':
       'Soumis à un vesting de 4 ans avec falaise de 12 mois.',
     'Core engineering and research contributors.':
@@ -290,9 +294,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     angel: {
       name: 'Batch 1 — Angel Round',
       status: 'Direncanakan / Pra-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '200.000.000 SPX (16,13% dari Genesis)',
+      pricePerSpx: '$0.06 USD (Draf / Dikunci saat Buka)',
+      minimumParticipation: 'Setara $100 USD',
       sourceBreakdown: 'Menunggu konfirmasi pemilik (pool penjual dikosongkan hingga dikonfirmasi)',
       vestingTerms: 'Cliff 6 bulan + vesting linear 18 bulan (pasca-mainnet)',
       useOfFunds: 'Ekspansi tim inti, pengembangan kontrak pintar, dan audit keamanan',
@@ -300,9 +304,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     private: {
       name: 'Batch 2 — Private Sale',
       status: 'Direncanakan / Pra-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '250.000.000 SPX (20,16% dari Genesis)',
+      pricePerSpx: '$0.24 USD (Draf / Dikunci saat Buka)',
+      minimumParticipation: 'Setara $100 USD',
       sourceBreakdown: 'Menunggu konfirmasi pemilik (pool penjual dikosongkan hingga dikonfirmasi)',
       vestingTerms: 'Cliff 3 bulan + vesting linear 12 bulan (pasca-mainnet)',
       useOfFunds: 'Hibah ekosistem, skalabilitas infrastruktur, kepatuhan, dan kesiapan jaringan',
@@ -310,9 +314,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     public: {
       name: 'Batch 3 — Public ICO',
       status: 'Direncanakan / Pra-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '300.000.000 SPX (24,19% dari Genesis)',
+      pricePerSpx: '$0.528 USD (Draf / Dikunci saat Buka)',
+      minimumParticipation: 'Setara $100 USD',
       sourceBreakdown: 'Menunggu konfirmasi pemilik (pool penjual dikosongkan hingga dikonfirmasi)',
       vestingTerms: 'Tanpa vesting — terbuka saat Token Generation Event (TGE) pasca-mainnet',
       useOfFunds: 'Operasional protokol, infrastruktur likuiditas, dan imbalan komunitas',
@@ -322,9 +326,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     angel: {
       name: '批次 1 — 天使轮',
       status: '规划中 / 主网前',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '200,000,000 SPX（占创世 16.13%）',
+      pricePerSpx: '$0.06 USD（草案 / 开启时锁定）',
+      minimumParticipation: '等值 $100 USD',
       sourceBreakdown: '待所有者确认（确认前卖方池留空）',
       vestingTerms: '6 个月悬崖期 + 18 个月线性释放（主网后）',
       useOfFunds: '核心团队扩充、智能合约开发与安全审计',
@@ -332,9 +336,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     private: {
       name: '批次 2 — 私募轮',
       status: '规划中 / 主网前',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '250,000,000 SPX（占创世 20.16%）',
+      pricePerSpx: '$0.24 USD（草案 / 开启时锁定）',
+      minimumParticipation: '等值 $100 USD',
       sourceBreakdown: '待所有者确认（确认前卖方池留空）',
       vestingTerms: '3 个月悬崖期 + 12 个月线性释放（主网后）',
       useOfFunds: '生态资助、基础设施扩容、合规与网络就绪',
@@ -342,9 +346,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     public: {
       name: '批次 3 — 公开 ICO',
       status: '规划中 / 主网前',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '300,000,000 SPX（占创世 24.19%）',
+      pricePerSpx: '$0.528 USD（草案 / 开启时锁定）',
+      minimumParticipation: '等值 $100 USD',
       sourceBreakdown: '待所有者确认（确认前卖方池留空）',
       vestingTerms: '无锁仓 — 主网后代币生成事件 (TGE) 即刻解锁',
       useOfFunds: '协议运营、流动性基础设施与社区激励',
@@ -354,9 +358,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     angel: {
       name: 'Lote 1 — Ronda Ángel',
       status: 'Planificado / Pre-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '200.000.000 SPX (16,13% de Génesis)',
+      pricePerSpx: '$0.06 USD (Borrador / Fijo al abrir)',
+      minimumParticipation: 'Equivalente a $100 USD',
       sourceBreakdown: 'Pendiente de confirmación del propietario',
       vestingTerms: 'Cliff de 6 meses + 18 meses lineal (post-mainnet)',
       useOfFunds: 'Expansión del equipo central, contratos inteligentes y auditorías',
@@ -364,9 +368,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     private: {
       name: 'Lote 2 — Venta Privada',
       status: 'Planificado / Pre-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '250.000.000 SPX (20,16% de Génesis)',
+      pricePerSpx: '$0.24 USD (Borrador / Fijo al abrir)',
+      minimumParticipation: 'Equivalente a $100 USD',
       sourceBreakdown: 'Pendiente de confirmación del propietario',
       vestingTerms: 'Cliff de 3 meses + 12 meses lineal (post-mainnet)',
       useOfFunds: 'Subvenciones, escala de infraestructura, cumplimiento y red',
@@ -374,9 +378,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     public: {
       name: 'Lote 3 — ICO Pública',
       status: 'Planificado / Pre-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '300.000.000 SPX (24,19% de Génesis)',
+      pricePerSpx: '$0.528 USD (Borrador / Fijo al abrir)',
+      minimumParticipation: 'Equivalente a $100 USD',
       sourceBreakdown: 'Pendiente de confirmación del propietario',
       vestingTerms: 'Sin vesting — desbloqueo en TGE post-mainnet',
       useOfFunds: 'Operaciones del protocolo, liquidez y recompensas comunitarias',
@@ -386,9 +390,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     angel: {
       name: 'Lot 1 — Tour Angel',
       status: 'Prévu / Pré-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '200 000 000 SPX (16,13 % de la Genèse)',
+      pricePerSpx: '$0.06 USD (Provisoire / Fixé à l’ouverture)',
+      minimumParticipation: 'Équivalent 100 $ USD',
       sourceBreakdown: 'En attente de confirmation du propriétaire',
       vestingTerms: 'Falaise 6 mois + 18 mois linéaire (post-mainnet)',
       useOfFunds: 'Expansion de l’équipe cœur, contrats intelligents et audits',
@@ -396,9 +400,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     private: {
       name: 'Lot 2 — Vente Privée',
       status: 'Prévu / Pré-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '250 000 000 SPX (20,16 % de la Genèse)',
+      pricePerSpx: '$0.24 USD (Provisoire / Fixé à l’ouverture)',
+      minimumParticipation: 'Équivalent 100 $ USD',
       sourceBreakdown: 'En attente de confirmation du propriétaire',
       vestingTerms: 'Falaise 3 mois + 12 mois linéaire (post-mainnet)',
       useOfFunds: 'Subventions, infrastructure, conformité et préparation réseau',
@@ -406,9 +410,9 @@ export const FUNDING_ROUNDS_I18N: Record<
     public: {
       name: 'Lot 3 — ICO Publique',
       status: 'Prévu / Pré-Mainnet',
-      allocationSpx: 'To be announced',
-      pricePerSpx: 'To be announced',
-      minimumParticipation: 'To be announced',
+      allocationSpx: '300 000 000 SPX (24,19 % de la Genèse)',
+      pricePerSpx: '$0.528 USD (Provisoire / Fixé à l’ouverture)',
+      minimumParticipation: 'Équivalent 100 $ USD',
       sourceBreakdown: 'En attente de confirmation du propriétaire',
       vestingTerms: 'Sans vesting — déblocage au TGE post-mainnet',
       useOfFunds: 'Opérations du protocole, liquidité et récompenses communautaires',

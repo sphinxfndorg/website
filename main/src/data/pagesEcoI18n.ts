@@ -512,7 +512,8 @@ export interface SpxPageTranslation {
 export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   en: {
     metaTitle: 'SPX Coin Economics & Utility | Sphinx Protocol',
-    metaDescription: 'SPX supply and allocation details: To be announced.',
+    metaDescription:
+      'Authoritative SPX coin specifications: 5,000,000,000 maximum supply, 1,240,000,000 genesis allocation, vesting schedules, and network utility.',
     eyebrow: 'Native Protocol Asset',
     title: 'SPX Coin Economics & Utility Specification',
     subtitle:
@@ -525,8 +526,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     over10Years: 'over 10+ years',
     baseUnitLabel: 'Base Unit',
     tableTitle: 'Complete Genesis Supply Allocation',
-    tableSubtitle: 'SPX genesis allocation details: To be announced.',
-    tableTotal: 'To be announced',
+    tableSubtitle: 'Authoritative breakdown of all 1,240,000,000 SPX mined at Mainnet Genesis.',
+    tableTotal: 'Total: 1,240,000,000 SPX (100% Genesis)',
     cols: {
       category: 'Category',
       amount: 'SPX Amount',
@@ -535,7 +536,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Allocation Status',
       notes: 'Notes',
     },
-    emissionSummary: 'SPX post-genesis supply and emission details: To be announced.',
+    emissionSummary:
+      'The remaining 75.2% (3,760,000,000 SPX) is planned to be mined progressively through network participation, validator staking rewards, and ecosystem incentives over 10+ years with a halving-like reduction every 2 years.',
     roundsHeading: 'Planned Pre-Mainnet Allocation Rounds',
     roundsIntro:
       'Documented funding rounds aligned with protocol milestones. No public coin sale is active today; inquiries for institutional or early rounds are handled solely via',
@@ -564,7 +566,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   id: {
     metaTitle: 'Tokenomik & Utilitas Koin SPX | Sphinx Protocol',
-    metaDescription: 'Rincian suplai dan alokasi SPX: To be announced.',
+    metaDescription:
+      'Spesifikasi resmi koin SPX: suplai maksimum 5.000.000.000, alokasi genesis 1.240.000.000, jadwal vesting, dan utilitas jaringan.',
     eyebrow: 'Aset Protokol Asli',
     title: 'Spesifikasi Tokenomik & Utilitas SPX',
     subtitle:
@@ -577,8 +580,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     over10Years: 'selama 10+ tahun',
     baseUnitLabel: 'Unit Dasar',
     tableTitle: 'Alokasi Lengkap Suplai Genesis',
-    tableSubtitle: 'Rincian alokasi SPX genesis: To be announced.',
-    tableTotal: 'To be announced',
+    tableSubtitle: 'Rincian resmi seluruh 1.240.000.000 SPX yang ditambang saat Mainnet Genesis.',
+    tableTotal: 'Total: 1.240.000.000 SPX (100% Genesis)',
     cols: {
       category: 'Kategori',
       amount: 'Jumlah SPX',
@@ -587,7 +590,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Status Alokasi',
       notes: 'Catatan',
     },
-    emissionSummary: 'Rincian suplai dan emisi pasca-genesis SPX: To be announced.',
+    emissionSummary:
+      'Sisa 75,2% (3.760.000.000 SPX) direncanakan ditambang bertahap melalui partisipasi jaringan, imbalan staking validator, dan insentif ekosistem selama 10+ tahun dengan pengurangan berkala tiap 2 tahun.',
     roundsHeading: 'Putaran Alokasi Pra-Mainnet Terencana',
     roundsIntro:
       'Putaran pendanaan terdokumentasi yang selaras dengan tonggak protokol. Tidak ada penjualan publik aktif saat ini; pertanyaan putaran awal/institusional hanya ditangani melalui',
@@ -647,7 +651,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   zh: {
     metaTitle: 'SPX 代币经济与效用 | Sphinx Protocol',
-    metaDescription: 'SPX 供应量与分配详情：To be announced。',
+    metaDescription: 'SPX 权威参数规范：5,000,000,000 最大总量、1,240,000,000 创世分配、归属期安排与网络效用。',
     eyebrow: '原生协议资产',
     title: 'SPX 代币经济学与效用规范',
     subtitle: 'SPX 是规划中的 Sphinx Chain 原生效用币。当前没有任何公开募资在进行，原生 SPX 仅在主网创世后分发。',
@@ -659,8 +663,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     over10Years: '跨越 10 年以上',
     baseUnitLabel: '基本单位',
     tableTitle: '完整创世供应分配表',
-    tableSubtitle: 'SPX 创世分配详情：To be announced。',
-    tableTotal: 'To be announced',
+    tableSubtitle: '主网创世铸造的全部 1,240,000,000 SPX 权威明细。',
+    tableTotal: '总计：1,240,000,000 SPX（创世 100%）',
     cols: {
       category: '类别',
       amount: 'SPX 数量',
@@ -669,7 +673,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: '分配状态',
       notes: '说明',
     },
-    emissionSummary: 'SPX 创世后供应量与排放详情：To be announced。',
+    emissionSummary:
+      '其余 75.2%（3,760,000,000 SPX）计划在 10 年以上周期内通过网络参与、验证者质押奖励和生态激励逐步释放，每 2 年进行类减半缩减。',
     roundsHeading: '规划中的主网前分配轮次',
     roundsIntro: '与协议里程碑一致的文档化融资轮次。当前未开启任何公开销售；机构或早期轮次咨询仅通过以下官方邮箱受理：',
     roundLabels: {
@@ -708,7 +713,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   es: {
     metaTitle: 'Tokenomics y Utilidad de SPX | Sphinx Protocol',
-    metaDescription: 'Detalles de suministro y asignación de SPX: To be announced.',
+    metaDescription:
+      'Especificaciones oficiales de SPX: suministro máximo 5.000.000.000, génesis 1.240.000.000, vesting y utilidad.',
     eyebrow: 'Activo Nativo del Protocolo',
     title: 'Especificación de Tokenomics y Utilidad SPX',
     subtitle:
@@ -721,8 +727,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     over10Years: 'durante 10+ años',
     baseUnitLabel: 'Unidad Base',
     tableTitle: 'Asignación Completa de Suministro Génesis',
-    tableSubtitle: 'Detalles de asignación génesis de SPX: To be announced.',
-    tableTotal: 'To be announced',
+    tableSubtitle: 'Desglose oficial de los 1.240.000.000 SPX minados en Mainnet Genesis.',
+    tableTotal: 'Total: 1.240.000.000 SPX (100% Génesis)',
     cols: {
       category: 'Categoría',
       amount: 'Cantidad SPX',
@@ -731,7 +737,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Estado de Asignación',
       notes: 'Notas',
     },
-    emissionSummary: 'Detalles de suministro y emisión post-génesis de SPX: To be announced.',
+    emissionSummary:
+      'El 75,2% restante (3.760.000.000 SPX) se minará progresivamente mediante staking, participación en red e incentivos durante más de 10 años con reducciones cada 2 años.',
     roundsHeading: 'Rondas Planificadas Pre-Mainnet',
     roundsIntro:
       'Rondas documentadas alineadas con hitos del protocolo. Hoy no hay venta pública activa; consultas institucionales exclusivamente vía',
@@ -771,7 +778,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   fr: {
     metaTitle: 'Tokenomics & Utilité SPX | Sphinx Protocol',
-    metaDescription: 'Détails de l’offre et de la répartition SPX : To be announced.',
+    metaDescription:
+      'Spécifications officielles SPX : offre maximale 5 000 000 000, genèse 1 240 000 000, vesting et utilité réseau.',
     eyebrow: 'Actif Natif du Protocole',
     title: 'Tokenomics & Spécification d’Utilité SPX',
     subtitle:
@@ -784,8 +792,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     over10Years: 'sur 10+ ans',
     baseUnitLabel: 'Unité de Base',
     tableTitle: 'Répartition Complète de l’Offre Genèse',
-    tableSubtitle: 'Détails de l’allocation SPX à la genèse : To be announced.',
-    tableTotal: 'To be announced',
+    tableSubtitle: 'Détail officiel des 1 240 000 000 SPX générés lors du Mainnet Genesis.',
+    tableTotal: 'Total : 1 240 000 000 SPX (100 % Genèse)',
     cols: {
       category: 'Catégorie',
       amount: 'Montant SPX',
@@ -794,7 +802,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Statut d’Allocation',
       notes: 'Notes',
     },
-    emissionSummary: 'Détails de l’offre et de l’émission post-genèse SPX : To be announced.',
+    emissionSummary:
+      'Les 75,2 % restants (3 760 000 000 SPX) seront émis progressivement sur 10+ ans via le staking des validateurs et les incitations réseau avec réduction tous les 2 ans.',
     roundsHeading: 'Phases d’Allocation Pré-Mainnet Prévues',
     roundsIntro:
       'Tours de financement documentés alignés sur les jalons du protocole. Aucune vente publique n’est ouverte ; demandes institutionnelles uniquement via',
