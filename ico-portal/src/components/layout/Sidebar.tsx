@@ -37,7 +37,7 @@ const INVESTOR_NAV = [
   { to: '/buy-spx', label: 'Buy SPX', icon: Coins },
   { to: '/investments', label: 'My Investments', icon: Wallet },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/allocation', label: 'Token Allocation', icon: PieChart },
+  { to: '/allocation', label: 'Coin Allocation', icon: PieChart },
   { to: '/settings', label: 'Account Settings', icon: Settings },
   { to: '/support', label: 'Support', icon: HelpCircle },
 ];
@@ -49,7 +49,7 @@ const ADMIN_NAV = [
   { to: '/admin/verification', label: 'Payment Verification', icon: CheckSquare },
   { to: '/admin/support', label: 'Support Inbox', icon: Inbox },
   { to: '/admin/investments', label: 'Investments', icon: Wallet },
-  { to: '/admin/allocations', label: 'Token Allocation', icon: PieChart },
+  { to: '/admin/allocations', label: 'Coin Allocation', icon: PieChart },
   { to: '/admin/treasury', label: 'Treasury', icon: Landmark },
   { to: '/admin/reports', label: 'Reports', icon: FileSpreadsheet },
   { to: '/admin/settings', label: 'System Settings', icon: Sliders },

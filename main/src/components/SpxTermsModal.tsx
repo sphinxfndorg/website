@@ -1,5 +1,6 @@
 import { AlertTriangle, X } from 'lucide-react';
-import { SPX_DISCLAIMERS } from '../data/tokenomics';
+import { useLanguage } from '../context/LanguageContext';
+import { SPX_PAGE_I18N } from '../data/pagesEcoI18n';
 
 interface SpxTermsModalProps {
   open: boolean;
@@ -7,7 +8,10 @@ interface SpxTermsModalProps {
   onClose: () => void;
 }
 
-export function SpxTermsModal({ open, contextTitle = 'SPX Coins', onClose }: SpxTermsModalProps) {
+export function SpxTermsModal({ open, contextTitle, onClose }: SpxTermsModalProps) {
+  const { language } = useLanguage();
+  const copy = SPX_PAGE_I18N[language];
+
   if (!open) return null;
 
   return (
@@ -22,13 +26,13 @@ export function SpxTermsModal({ open, contextTitle = 'SPX Coins', onClose }: Spx
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="w-5 h-5 text-[var(--accent-gold)]" aria-hidden="true" />
             <h2 id="spx-terms-title" className="text-base font-semibold text-[var(--text-primary)]">
-              Terms &amp; Disclosures — {contextTitle}
+              {copy.modalTitlePrefix} {contextTitle || copy.modalContext}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close terms modal"
+            aria-label={copy.modalCloseLabel}
             className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -36,7 +40,7 @@ export function SpxTermsModal({ open, contextTitle = 'SPX Coins', onClose }: Spx
         </div>
 
         <div className="p-6 space-y-3 max-h-[68vh] overflow-y-auto">
-          {SPX_DISCLAIMERS.map((text, idx) => (
+          {copy.disclaimers.map((text, idx) => (
             <div
               key={idx}
               className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-sm text-[var(--text-secondary)] leading-relaxed"
@@ -52,7 +56,7 @@ export function SpxTermsModal({ open, contextTitle = 'SPX Coins', onClose }: Spx
             onClick={onClose}
             className="px-4 py-2 text-xs font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950 hover:opacity-90 cursor-pointer"
           >
-            Acknowledge
+            {copy.modalAcknowledge}
           </button>
         </div>
       </div>

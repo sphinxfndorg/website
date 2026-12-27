@@ -75,7 +75,7 @@ export const ROADMAP_MILESTONES: RoadmapMilestone[] = [
     description:
       'Planned community token generation event and public allocation framework once protocol milestones and security readiness criteria are satisfied.',
     deliverables: [
-      'Planned Public Allocation (100,000,000 SPX)',
+      'Planned Public Allocation (300,000,000 SPX)',
       'Pre-Mainnet Participation Registry',
       'Transparent Allocation Verification',
     ],
@@ -123,7 +123,7 @@ export const ROADMAP_MILESTONES: RoadmapMilestone[] = [
     description:
       'Post-mainnet distribution of allocated genesis SPX to verified participants alongside long-term post-genesis mining incentives and open ecosystem grants.',
     deliverables: [
-      'Post-Mainnet On-Chain Wallet Distribution (200M SPX)',
+      'Post-Mainnet On-Chain Wallet Distribution (750M SPX across 3 batches)',
       '10+ Year Post-Genesis Emission Schedule (3.76B SPX)',
       'Sphinx Foundation Ecosystem & Research Grants',
     ],

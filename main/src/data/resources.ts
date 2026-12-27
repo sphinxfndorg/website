@@ -34,14 +34,24 @@ export const RESOURCES: ResourceItem[] = [
     linkText: 'Open Protocol Overview',
   },
   {
-    id: 'github',
-    title: 'GitHub Repository',
-    group: 'Developers',
+    id: 'wallet-vault-releases',
+    title: 'Wallet & Vault Releases',
+    group: 'Network',
     description:
-      'MIT-licensed Go implementation of Sphinx Protocol, cryptographic modules, consensus engine, and USI Desktop.',
-    href: SPHINX_LINKS.githubRepo,
-    isExternal: true,
-    linkText: 'Browse Source Code',
+      'Release registry for SPIF Wallet, Sphinx Vault, and USI Desktop across macOS, Windows, Linux, Android, and iOS with planned SHA-256 verification.',
+    href: '/downloads',
+    isExternal: false,
+    linkText: 'View Software Releases',
+  },
+  {
+    id: 'technical-blog',
+    title: 'Technical Blog & Briefings',
+    group: 'Research',
+    description:
+      'In-depth engineering articles on why Sphinx selected SPHINCS+, hybrid SpxHash, PBFT + VDF consensus, and the SPX ICO plan.',
+    href: '/blog',
+    isExternal: false,
+    linkText: 'Read Briefings',
   },
   {
     id: 'developer-docs',

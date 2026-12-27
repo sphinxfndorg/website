@@ -4,7 +4,6 @@ import { StatusBadge } from '../../components/badges/StatusBadge';
 import { CopyButton } from '../../components/common/CopyButton';
 import { useSpxStore } from '../../store/useSpxStore';
 import { BlockchainNetwork } from '../../types/spx';
-import { sendFirebasePasswordReset } from '../../services/firebase';
 
 const NETWORKS: BlockchainNetwork[] = [
   'Ethereum (ERC-20)',
@@ -38,9 +37,7 @@ export function AccountSettingsPage() {
   const [twoFactorEnabled] = useState(false);
   const [notifications, setNotifications] = useState(investor.notifications);
   const [profileSaved, setProfileSaved] = useState('');
-  const [securityMessage, setSecurityMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
-    null
-  );
+  const [profileError, setProfileError] = useState('');
 
   useEffect(() => {
     setName(investor.name);
@@ -54,6 +51,8 @@ export function AccountSettingsPage() {
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
+    setProfileError('');
+    setProfileSaved('');
     if (!name.trim() || !email.trim() || !walletAddress.trim()) return;
     const result = await updateInvestorProfile(investor.id, {
       name: name.trim(),
@@ -62,19 +61,12 @@ export function AccountSettingsPage() {
       preferredNetwork,
       notifications,
     });
-    if (!result.ok) { setProfileSaved(result.error || 'Unable to save profile.'); return; }
+    if (!result.ok) {
+      setProfileError(result.error || 'Unable to save profile.');
+      return;
+    }
     setProfileSaved('Profile and wallet preferences saved.');
     window.setTimeout(() => setProfileSaved(''), 3000);
-  };
-
-  const handlePasswordReset = async () => {
-    setSecurityMessage(null);
-    try {
-      await sendFirebasePasswordReset(session.adminEmail || investor.email);
-      setSecurityMessage({ type: 'ok', text: 'Firebase sent a password reset email if this address has a password sign-in method.' });
-    } catch (error) {
-      setSecurityMessage({ type: 'err', text: error instanceof Error ? error.message : 'Unable to request a password reset.' });
-    }
   };
 
   const handleIssueSpifChallenge = async () => {
@@ -255,9 +247,14 @@ export function AccountSettingsPage() {
         </div>
 
         <div className="flex items-center justify-between gap-3 pt-2">
-          <span className="text-xs text-emerald-400">
-            {profileSaved && (
-              <span className="inline-flex items-center gap-1.5">
+          <span className="text-xs">
+            {profileError && (
+              <span role="alert" className="text-rose-400">
+                {profileError}
+              </span>
+            )}
+            {!profileError && profileSaved && (
+              <span role="status" className="inline-flex items-center gap-1.5 text-emerald-400">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {profileSaved}
               </span>
@@ -300,33 +297,25 @@ export function AccountSettingsPage() {
         <p className="text-[11px] leading-5 text-slate-500">SPIF ownership remains unverified until a configured protocol verifier validates the USI SPHINCS+ signature and public-key-derived address. Claims stay blocked until a claim system is separately implemented and enabled.</p>
       </section>
 
-      {/* Account Security & 2FA */}
-      <section className="rounded-xl bg-[#0F172A] border border-slate-800/90 p-5 sm:p-6 space-y-6">
+      {/* Account Security & MFA */}
+      <section className="rounded-xl bg-[#0F172A] border border-slate-800/90 p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-blue-400" />
+            <ShieldCheck className="w-4 h-4 text-cyan-300" />
             <div>
               <h3 className="text-sm font-semibold text-white">Account Security</h3>
-              <p className="text-xs text-slate-400">Firebase Authentication manages your password and reset process.</p>
+              <p className="text-xs text-slate-400">
+                Sign-in requires Google Sign-In, your 128-bit 12-word passphrase, and Google Authenticator (or a single-use 80-bit recovery code replacing TOTP only).
+              </p>
             </div>
           </div>
+          <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${investor.twoFactorEnabled ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
+            {investor.twoFactorEnabled ? 'MFA Active' : 'Pending'}
+          </span>
         </div>
-
-        <div className="space-y-4">
-          {securityMessage && (
-            <div
-              className={`text-xs px-3 py-2 rounded-lg border ${
-                securityMessage.type === 'ok'
-                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
-              }`}
-            >
-              {securityMessage.text}
-            </div>
-          )}
-
-          <div className="flex justify-end"><button type="button" onClick={() => void handlePasswordReset()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-white">Send Firebase password reset email</button></div>
-        </div>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          Password sign-in and password resets are disabled. If you lose a factor, start a 48-hour lost-factor recovery hold from the sign-in screen after verifying your Google account.
+        </p>
       </section>
     </div>
   );

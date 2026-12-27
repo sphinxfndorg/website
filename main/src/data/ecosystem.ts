@@ -33,9 +33,9 @@ export const ECOSYSTEM_PRODUCTS: EcosystemProduct[] = [
       'Core protocol RPC integration',
       'Ongoing Phase 1 deep USI integration',
     ],
-    linkLabel: 'Inspect Protocol Repository',
-    linkHref: SPHINX_LINKS.githubRepo,
-    isExternal: true,
+    linkLabel: 'View Software Releases',
+    linkHref: '/downloads',
+    isExternal: false,
   },
   {
     id: 'spif-wallet',
@@ -48,10 +48,10 @@ export const ECOSYSTEM_PRODUCTS: EcosystemProduct[] = [
     capabilities: [
       'Post-quantum SPHINCS+ transaction signing',
       'Native SPIF address validation and vault management',
-      'MultiSig support planned in Phase 1 expansion',
+      'macOS, Windows, Linux, Android & iOS release tracking with SHA-256 verification',
     ],
-    linkLabel: 'View Roadmap Phase 1',
-    linkHref: '/roadmap',
+    linkLabel: 'View Wallet & Vault Releases',
+    linkHref: '/downloads',
     isExternal: false,
   },
   {

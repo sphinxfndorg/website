@@ -21,11 +21,11 @@ interface TopHeaderProps {
 
 const ROUTE_META: Record<string, { title: string; breadcrumb: string[] }> = {
   '/': { title: 'Investor Dashboard', breadcrumb: ['Investor Portal', 'Dashboard'] },
-  '/buy-spx': { title: 'Buy SPX Tokens', breadcrumb: ['Investor Portal', 'Buy SPX'] },
+  '/buy-spx': { title: 'Buy SPX Coins', breadcrumb: ['Investor Portal', 'Buy SPX'] },
   '/investments': { title: 'My Investments', breadcrumb: ['Investor Portal', 'My Investments'] },
   '/transactions': { title: 'Transactions', breadcrumb: ['Investor Portal', 'Transactions'] },
-  '/allocation': { title: 'Token Allocation', breadcrumb: ['Investor Portal', 'Token Allocation'] },
-  '/claim': { title: 'Token Claim', breadcrumb: ['Investor Portal', 'Token Claim'] },
+  '/allocation': { title: 'Coin Allocation', breadcrumb: ['Investor Portal', 'Coin Allocation'] },
+  '/claim': { title: 'Coin Claim', breadcrumb: ['Investor Portal', 'Coin Claim'] },
   '/settings': { title: 'Account Settings', breadcrumb: ['Investor Portal', 'Account Settings'] },
   '/support': { title: 'Investor Support', breadcrumb: ['Investor Portal', 'Support'] },
   '/admin': { title: 'Admin Overview', breadcrumb: ['Admin Console', 'Overview'] },
@@ -33,7 +33,7 @@ const ROUTE_META: Record<string, { title: string; breadcrumb: string[] }> = {
   '/admin/stages': { title: 'Sale Stage Management', breadcrumb: ['Admin Console', 'Sale Stages'] },
   '/admin/verification': { title: 'Payment Verification', breadcrumb: ['Admin Console', 'Payment Verification'] },
   '/admin/investments': { title: 'All Investments', breadcrumb: ['Admin Console', 'Investments'] },
-  '/admin/allocations': { title: 'Token Allocation Ledger', breadcrumb: ['Admin Console', 'Token Allocation'] },
+  '/admin/allocations': { title: 'Coin Allocation Ledger', breadcrumb: ['Admin Console', 'Coin Allocation'] },
   '/admin/mainnet': { title: 'Mainnet Distribution', breadcrumb: ['Admin Console', 'Mainnet Distribution'] },
   '/admin/treasury': { title: 'Treasury Management', breadcrumb: ['Admin Console', 'Treasury'] },
   '/admin/reports': { title: 'Financial Reports', breadcrumb: ['Admin Console', 'Reports'] },

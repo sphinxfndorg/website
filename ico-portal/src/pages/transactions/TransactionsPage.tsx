@@ -204,7 +204,7 @@ export function TransactionsPage() {
                         {truncateAddress(tx.fromWallet, 6, 4)}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">
-                        {truncateAddress(tx.toWallet, 6, 4)}
+                        {tx.toWallet?.trim() ? truncateAddress(tx.toWallet, 6, 4) : 'Not yet available'}
                       </td>
                       <td className="py-3 px-4 text-slate-300 whitespace-nowrap">{tx.network}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-white whitespace-nowrap">

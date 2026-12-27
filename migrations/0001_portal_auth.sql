@@ -77,9 +77,9 @@ CREATE TABLE sale_stages (
 
 INSERT INTO sale_stages (id,name,short_name,token_price,status,enabled,min_investment_usdt,
   max_investment_usdt,token_allocation_cap,start_date,end_date,description) VALUES
-  ('angel','Angel Investor','Angel Sale','0','Upcoming',0,'0','0','0','','',''),
-  ('private','Private Investor','Private Sale','0','Upcoming',0,'0','0','0','','',''),
-  ('public','Public Investor','Public Sale','0','Upcoming',0,'0','0','0','','','');
+  ('angel','Batch 1 — Angel Round','Batch 1','0.06','Upcoming',0,'100','250000','200000000','','','Batch 1 allocation at $0.06 USD per SPX (200M cap).'),
+  ('private','Batch 2 — Private Sale','Batch 2','0.24','Upcoming',0,'100','500000','250000000','','','Batch 2 allocation at $0.24 USD per SPX (250M cap).'),
+  ('public','Batch 3 — Public ICO','Batch 3','0.528','Upcoming',0,'100','100000','300000000','','','Batch 3 allocation at $0.528 USD per SPX (300M cap).');
 
 CREATE TABLE investments (
   id TEXT PRIMARY KEY,

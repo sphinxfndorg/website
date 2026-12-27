@@ -2,52 +2,64 @@ import { ExternalLink, Mail } from 'lucide-react';
 import { SPHINX_BRAND, SPHINX_LINKS } from '../config/brand';
 import { PageMeta } from '../components/PageMeta';
 import { FoundationCommunityVector } from '../components/FoundationCommunityVector';
+import { LiveTreasuryDiagram } from '../components/LiveTreasuryDiagram';
+import { useLanguage } from '../context/LanguageContext';
+import { FOUNDATION_PAGE_I18N } from '../data/pagesResLegalI18n';
+import { FOUNDATION_PREVIEW_BTN_I18N } from '../data/extraPageI18n';
 
 export function FoundationPage() {
+  const { language } = useLanguage();
+  const copy = FOUNDATION_PAGE_I18N[language];
+
   return (
     <>
-      <PageMeta
-        title="Sphinx Foundation | Open Infrastructure & Governance"
-        description="Learn about the Sphinx Foundation mission, open-source stewardship, research focus, governance principles, and transparency commitments."
-      />
+      <PageMeta title={copy.metaTitle} description={copy.metaDescription} />
 
       <section className="py-16 lg:py-20 border-b border-[var(--border-subtle)] bg-protocol-grid">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
           <p className="font-mono text-xs uppercase tracking-widest text-[var(--accent-cyan)]">
-            Sphinx Foundation
+            {copy.eyebrow}
           </p>
           <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] max-w-3xl">
-            Building Open Infrastructure for a Sovereign Digital Future
+            {copy.title}
           </h1>
           <p className="text-base sm:text-lg text-[var(--text-secondary)] max-w-3xl leading-relaxed">
-            Sphinx Foundation stewards open-source protocol development, post-quantum cryptography
-            research, and transparent ecosystem coordination under the MIT License.
+            {copy.subtitle}
           </p>
         </div>
       </section>
 
       <section className="py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-16">
+          <LiveTreasuryDiagram />
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-6">
               <FoundationCommunityVector className="h-72 sm:h-80" />
             </div>
             <div className="lg:col-span-6 space-y-4">
               <h2 className="text-2xl font-semibold text-[var(--text-primary)]">
-                Foundation Mission &amp; Stewardship
+                {copy.missionHeading}
               </h2>
               <p className="text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
-                Founded in 2024 (Inventor &amp; Co-Founder: {SPHINX_BRAND.founder}), the Sphinx
-                initiative maintains that cryptographic defense for human identity cannot be
-                proprietary. Open code enables collective verification, independent security review,
-                and broad institutional adoption without vendor lock-in.
+                {copy.missionBodyPrefix} {SPHINX_BRAND.founder}
+                {copy.missionBodySuffix}
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
+                <a
+                  href="/fnd/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950 hover:opacity-90 transition-opacity"
+                >
+                  <span>{FOUNDATION_PREVIEW_BTN_I18N[language]}</span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
                 <a
                   href={SPHINX_LINKS.foundation}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium rounded-md border border-[var(--border-strong)] text-[var(--text-primary)] hover:border-[var(--accent-cyan)] transition-colors"
                 >
                   <span>foundation.sphinxfnd.org</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -66,29 +78,28 @@ export function FoundationPage() {
           <div id="governance" className="grid grid-cols-1 md:grid-cols-2 gap-6 scroll-mt-24">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 space-y-3">
               <p className="font-mono text-xs text-[var(--accent-cyan)] uppercase tracking-wider">
-                Governance &amp; Participation
+                {copy.govEyebrow}
               </p>
               <h3 className="text-xl font-semibold text-[var(--text-primary)]">
-                Open Proposal &amp; Maintainer Process
+                {copy.govTitle}
               </h3>
               <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                Protocol specifications, consensus parameter adjustments, and improvement proposals
-                are tracked publicly via GitHub repositories and issue discussions. Participation is
-                open to researchers, node operators, and software contributors.
+                {copy.govBody}
               </p>
             </div>
 
-            <div id="transparency" className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 space-y-3 scroll-mt-24">
+            <div
+              id="transparency"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 space-y-3 scroll-mt-24"
+            >
               <p className="font-mono text-xs text-[var(--accent-cyan)] uppercase tracking-wider">
-                Transparency
+                {copy.transEyebrow}
               </p>
               <h3 className="text-xl font-semibold text-[var(--text-primary)]">
-                Allocation &amp; Licensing Commitments
+                {copy.transTitle}
               </h3>
               <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                The Foundation allocation (300,000,000 SPX, 24.19% of Genesis Supply) is designated
-                exclusively for ecosystem development, open-source research, and community
-                stewardship—0% sold. Core codebases are released under the permissive MIT License.
+                {copy.transBody}
               </p>
             </div>
           </div>

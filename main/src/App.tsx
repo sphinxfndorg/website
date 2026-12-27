@@ -1,6 +1,7 @@
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThemeProvider } from './context/ThemeContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { CookieConsentProvider } from './context/CookieConsentContext';
 import { FirebaseAuthProvider } from './context/FirebaseAuthContext';
 import { Layout } from './components/Layout';
@@ -17,11 +18,12 @@ import { FoundationPage } from './pages/FoundationPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { BlogPage } from './pages/BlogPage';
 import { BlogDetailPage } from './pages/BlogDetailPage';
-import { AdminBlogPage } from './pages/AdminBlogPage';
 import { DevelopersPage } from './pages/DevelopersPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { CommunityPage } from './pages/CommunityPage';
 import { LegalPage } from './pages/LegalPage';
+import { PortalPage } from './pages/PortalPage';
+import { DownloadsPage } from './pages/DownloadsPage';
 
 function NotFoundPage() {
   return (
@@ -47,37 +49,43 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <CookieConsentProvider>
-          <FirebaseAuthProvider>
-            <BrowserRouter>
-              <Layout>
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/protocol" element={<ProtocolPage />} />
-                  <Route path="/technology" element={<TechnologyPage />} />
-                  <Route path="/spif" element={<SpifPage />} />
-                  <Route path="/ecosystem" element={<EcosystemPage />} />
-                  <Route path="/network" element={<NetworkPage />} />
-                  <Route path="/explorer" element={<ExplorerPage />} />
-                  <Route path="/spx" element={<SpxPage />} />
-                  <Route path="/roadmap" element={<RoadmapPage />} />
-                  <Route path="/foundation" element={<FoundationPage />} />
-                  <Route path="/resources" element={<ResourcesPage />} />
-                  <Route path="/blog" element={<BlogPage />} />
-                  <Route path="/blog/:slug" element={<BlogDetailPage />} />
-                  <Route path="/admin/blog" element={<AdminBlogPage />} />
-                  <Route path="/developers" element={<DevelopersPage />} />
-                  <Route path="/security" element={<SecurityPage />} />
-                  <Route path="/community" element={<CommunityPage />} />
-                  <Route path="/legal/privacy" element={<LegalPage type="privacy" />} />
-                  <Route path="/legal/cookies" element={<LegalPage type="cookies" />} />
-                  <Route path="/legal/terms" element={<LegalPage type="terms" />} />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Routes>
-              </Layout>
-            </BrowserRouter>
-          </FirebaseAuthProvider>
-        </CookieConsentProvider>
+        <LanguageProvider>
+          <CookieConsentProvider>
+            <FirebaseAuthProvider>
+              <BrowserRouter>
+                <Layout>
+                  <Routes>
+                    <Route path="/" element={<HomePage />} />
+                    <Route path="/protocol" element={<ProtocolPage />} />
+                    <Route path="/technology" element={<TechnologyPage />} />
+                    <Route path="/spif" element={<SpifPage />} />
+                    <Route path="/ecosystem" element={<EcosystemPage />} />
+                    <Route path="/network" element={<NetworkPage />} />
+                    <Route path="/explorer" element={<ExplorerPage />} />
+                    <Route path="/spx" element={<SpxPage />} />
+                    <Route path="/roadmap" element={<RoadmapPage />} />
+                    <Route path="/foundation" element={<FoundationPage />} />
+                    <Route path="/resources" element={<ResourcesPage />} />
+                    <Route path="/downloads" element={<DownloadsPage />} />
+                    <Route path="/blog" element={<BlogPage />} />
+                    <Route path="/blog/:slug" element={<BlogDetailPage />} />
+                    <Route path="/developers" element={<DevelopersPage />} />
+                    <Route path="/security" element={<SecurityPage />} />
+                    <Route path="/community" element={<CommunityPage />} />
+                    <Route path="/login" element={<PortalPage audience="user" mode="login" />} />
+                    <Route path="/register" element={<PortalPage audience="user" mode="register" />} />
+                    <Route path="/portal" element={<PortalPage audience="user" mode="login" />} />
+                    <Route path="/admin" element={<PortalPage audience="admin" mode="login" />} />
+                    <Route path="/legal/privacy" element={<LegalPage type="privacy" />} />
+                    <Route path="/legal/cookies" element={<LegalPage type="cookies" />} />
+                    <Route path="/legal/terms" element={<LegalPage type="terms" />} />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Routes>
+                </Layout>
+              </BrowserRouter>
+            </FirebaseAuthProvider>
+          </CookieConsentProvider>
+        </LanguageProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

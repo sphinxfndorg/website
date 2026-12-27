@@ -1,4 +1,34 @@
 import { configuredSpifSiteDomain } from './environment.js';
+import {
+  ALLOWED_PAYMENT_NETWORKS,
+  ASSET_NETWORK_CONFIGS,
+  MAX_PRICE_FEED_AGE_MS,
+  QUOTE_LOCK_TTL_MS,
+  ZEC_ADDRESS_GAP_LIMIT,
+  computeSpxUnitsFromAsset,
+  computeUsdMicroFromAsset,
+  deriveDepositAddressForNetwork,
+  evaluateMultiAssetSettlement,
+  fetchAssetUsdPriceSample,
+  formatFixedUnits,
+  getAssetNetworkConfig,
+  isPriceFeedFresh,
+  parseDecimalToUnits,
+  resolveConfiguredXpub,
+  resolveExpectedTokenContractForNetwork,
+  verifyDepositOnChain,
+} from './ico-checkout.js';
+import { enforceOwnerPasskeyIfRequired, handleGovernanceRoutes } from './governance.js';
+import {
+  buildOpsStatusSnapshot,
+  checkOpsRateLimit,
+  drainAlertOutbox,
+  enqueueAlert,
+  getPaymentKillSwitch,
+  recordErrorEvent,
+  sanitizeAuditDetails,
+  setPaymentKillSwitch,
+} from './ops.js';
 
 const NETWORKS = [
   'Ethereum (ERC-20)', 'Arbitrum One', 'BNB Smart Chain (BEP-20)', 'Polygon (POS)', 'TRON (TRC-20)',
@@ -81,6 +111,78 @@ function isValidWallet(network, address) {
   return /^0x[a-f0-9]{40}$/i.test(address);
 }
 
+function isNetworkTreasuryConfigured(network, entry, env, treasuryCfg) {
+  const hasStaticUsdt = Boolean(
+    NETWORKS.includes(network) &&
+    entry?.address?.trim() &&
+    entry?.contractAddress?.trim() &&
+    isValidWallet(network, entry.address.trim()) &&
+    isValidWallet(network, entry.contractAddress.trim())
+  );
+  if (hasStaticUsdt) return true;
+  if (env && resolveConfiguredXpub(network, env, treasuryCfg)) return true;
+  return false;
+}
+
+function rowToOrder(row) {
+  return {
+    id: row.id,
+    investorId: row.investor_id,
+    saleStageId: row.sale_stage_id,
+    asset: row.asset,
+    network: row.network,
+    assetDecimals: row.asset_decimals,
+    tokenContract: row.token_contract || null,
+    depositAddress: row.deposit_address,
+    derivationPath: row.derivation_path,
+    chainMode: row.chain_mode,
+    minConfirmations: row.min_confirmations,
+    requiresDualSource: Boolean(row.requires_dual_source),
+    expectedAmount: formatFixedUnits(BigInt(row.expected_amount_units), row.asset_decimals),
+    receivedAmount: formatFixedUnits(BigInt(row.received_amount_units || '0'), row.asset_decimals),
+    refundAmount: formatFixedUnits(BigInt(row.refund_amount_units || '0'), row.asset_decimals),
+    rateUsd: formatFixedUnits(BigInt(row.rate_usd_micro), 6),
+    tokenPriceUsd: formatFixedUnits(BigInt(row.token_price_usd_micro), 6),
+    lockedUsd: formatFixedUnits(BigInt(row.locked_usd_micro), 6),
+    reservedSpx: formatFixedUnits(BigInt(row.reserved_spx_units), 8),
+    creditedSpx: formatFixedUnits(BigInt(row.credited_spx_units || '0'), 8),
+    quoteCreatedAt: new Date(row.quote_created_at_ms).toISOString(),
+    quoteExpiresAt: new Date(row.quote_expires_at_ms).toISOString(),
+    txHash: row.tx_hash || null,
+    blockHeight: row.block_height ?? null,
+    blockHash: row.block_hash || null,
+    confirmations: row.confirmations,
+    sourceCount: row.source_count,
+    sourcesAgreed: Boolean(row.sources_agreed),
+    paymentStatus: row.payment_status,
+    settlementOutcome: row.settlement_outcome || null,
+    previouslyConfirmed: Boolean(row.previously_confirmed),
+    lastVerifiedAt: row.last_verified_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function buildPublicCheckoutRoutes(env, treasuryCfg) {
+  return ALLOWED_PAYMENT_NETWORKS.map((network) => {
+    const cfg = ASSET_NETWORK_CONFIGS[network];
+    const configured = isNetworkTreasuryConfigured(network, treasuryCfg?.networks?.[network], env, treasuryCfg);
+    return {
+      network: cfg.network,
+      asset: cfg.asset,
+      name: cfg.name,
+      decimals: cfg.decimals,
+      tokenStandard: cfg.tokenStandard,
+      minConfirmations: cfg.minConfirmations,
+      requiresDualSource: cfg.requiresDualSource,
+      publicVisibilityNotice: cfg.publicVisibilityNotice || null,
+      xpubEnvVar: cfg.xpubEnvVar,
+      configured,
+      availabilityLabel: configured ? 'Available' : 'Not yet available',
+    };
+  });
+}
+
 function normalizeSpifAddress(value) {
   if (typeof value !== 'string') return null;
   const compact = value.trim().toUpperCase().replace(/[\s-]/g, '');
@@ -117,7 +219,7 @@ function rowToInvestor(row) {
     id: row.id, name: row.name, email: row.email, walletAddress: row.wallet_address,
     spifAddress: row.spif_address || '', spifStatus: row.spif_status || 'unverified',
     preferredNetwork: row.preferred_network, registrationDate: row.registration_date,
-    accountStatus: row.account_status, twoFactorEnabled: false,
+    accountStatus: row.account_status, twoFactorEnabled: Boolean(row.two_factor_enabled),
     notifications: safeJson(row.notifications_json, DEFAULT_NOTIFICATIONS), country: row.country,
     investorType: row.investor_type,
   };
@@ -161,7 +263,7 @@ async function getConfig(env) {
 
 function auditStatement(env, user, action, targetId, details, timestamp = nowIso()) {
   return env.DB.prepare(`INSERT INTO audit_events (timestamp, actor_user_id, actor_email, action, target_id, details)
-    VALUES (?, ?, ?, ?, ?, ?)`).bind(timestamp, user.id, user.email, action, targetId, details);
+    VALUES (?, ?, ?, ?, ?, ?)`).bind(timestamp, user.id, user.email, action, targetId, sanitizeAuditDetails(details, 1000));
 }
 
 async function writeAudit(env, user, action, targetId, details) {
@@ -172,14 +274,332 @@ async function isAdmin(user) {
   return user?.role === 'admin';
 }
 
+const ASSET_DISPLAY_NAMES = {
+  ZEC: 'Zcash',
+  BTC: 'Bitcoin',
+  ETH: 'Ethereum',
+  USDT: 'Tether USD',
+};
+const ALLOWED_TREASURY_ASSETS = ['USDT', 'ETH', 'BTC', 'ZEC'];
+const ALLOWED_TREASURY_ASSET_SET = new Set(ALLOWED_TREASURY_ASSETS);
+
+const STAGE_SELLER_DEFAULTS = {
+  angel: [],
+  private: [],
+  public: [],
+};
+
+let stageSellersOverrideForTests = null;
+export function setStageSellersForTests(override) {
+  stageSellersOverrideForTests = override;
+}
+function activeStageSellers(stageId) {
+  const source = stageSellersOverrideForTests || STAGE_SELLER_DEFAULTS;
+  return source[stageId] || [];
+}
+
+const SELLER_GENESIS_SPX = {
+  founder_lead: '30000000',
+  cofounders: '95000000',
+  development_fund: '200000000',
+  contributors: '90000000',
+  campaigns: '35000000',
+  public_ico_pool: '200000000',
+};
+
+function pctScaled(numerator, denominator) {
+  if (denominator <= 0n || numerator <= 0n) return 0;
+  const basis = Number((numerator * 10000n) / denominator) / 100;
+  return basis > 100 ? 100 : basis;
+}
+
+function computeStageSellers(stageId, verifiedSpxScaled, pendingSpxScaled) {
+  const sources = STAGE_SELLER_DEFAULTS[stageId] || [];
+  const totalAllocScaled = sources.reduce(
+    (sum, [, , alloc]) => sum + (parseUnits(alloc, 8) ?? 0n),
+    0n,
+  );
+  let verifiedRemainder = verifiedSpxScaled;
+  let pendingRemainder = pendingSpxScaled;
+
+  return sources.map(([poolId, label, allocText], idx) => {
+    const allocScaled = parseUnits(allocText, 8) ?? 0n;
+    const isLast = idx === sources.length - 1;
+    const verifiedFromPool =
+      totalAllocScaled <= 0n || allocScaled <= 0n
+        ? 0n
+        : isLast
+          ? verifiedRemainder
+          : (verifiedSpxScaled * allocScaled) / totalAllocScaled;
+    const pendingFromPool =
+      totalAllocScaled <= 0n || allocScaled <= 0n
+        ? 0n
+        : isLast
+          ? pendingRemainder
+          : (pendingSpxScaled * allocScaled) / totalAllocScaled;
+    verifiedRemainder -= verifiedFromPool;
+    pendingRemainder -= pendingFromPool;
+    const remainingFromPool = allocScaled - verifiedFromPool - pendingFromPool;
+    const genesisScaled = parseUnits(SELLER_GENESIS_SPX[poolId] || '0', 8) ?? 0n;
+
+    return {
+      poolId,
+      label,
+      allocationSpx: formatUnits(allocScaled, 8),
+      soldSpx: formatUnits(verifiedFromPool, 8),
+      pendingSpx: formatUnits(pendingFromPool, 8),
+      remainingSpx: formatUnits(remainingFromPool > 0n ? remainingFromPool : 0n, 8),
+      percentOfBatch: pctScaled(allocScaled, totalAllocScaled),
+      percentSoldOfSource: pctScaled(verifiedFromPool, allocScaled),
+      percentOfGenesisPool: pctScaled(allocScaled, genesisScaled),
+    };
+  });
+}
+
+async function buildPublicTreasurySnapshot(env) {
+  const [stageRows, invRows, orderRows, treasuryRow] = await Promise.all([
+    env.DB.prepare("SELECT id, name, short_name, token_price, status, enabled, token_allocation_cap, start_date, end_date FROM sale_stages ORDER BY CASE id WHEN 'angel' THEN 1 WHEN 'private' THEN 2 ELSE 3 END").all(),
+    env.DB.prepare("SELECT sale_stage_id, chain, asset, amount_usdt, token_price_snapshot, allocation_spx, payment_status FROM investments WHERE payment_status IN ('Verified', 'Pending')").all(),
+    env.DB.prepare("SELECT sale_stage_id, network, asset, asset_decimals, expected_amount_units, received_amount_units, token_price_usd_micro, reserved_spx_units, credited_spx_units, payment_status FROM ico_orders WHERE payment_status IN ('Confirmed', 'Pending Verification')").all(),
+    env.DB.prepare("SELECT value_json FROM portal_config WHERE key='treasury'").first(),
+  ]);
+
+  const treasuryCfg = safeJson(treasuryRow?.value_json, { networks: {} });
+  const stageAgg = new Map();
+  for (const row of stageRows.results || []) {
+    stageAgg.set(row.id, {
+      verifiedSpx: 0n,
+      pendingSpx: 0n,
+      raisedUsdt: 0n,
+      pendingUsdt: 0n,
+      verifiedOrders: 0,
+      pendingOrders: 0,
+    });
+  }
+
+  const assetMap = new Map();
+  for (const symbol of ALLOWED_TREASURY_ASSETS) {
+    const networks = new Map();
+    for (const network of ALLOWED_PAYMENT_NETWORKS) {
+      if (ASSET_NETWORK_CONFIGS[network].asset === symbol) {
+        networks.set(network, { verified: 0n, pending: 0n, orderCount: 0, pendingOrderCount: 0 });
+      }
+    }
+    assetMap.set(symbol, {
+      symbol,
+      name: ASSET_DISPLAY_NAMES[symbol],
+      verifiedAmount: 0n,
+      pendingAmount: 0n,
+      verifiedUsd: 0n,
+      orderCount: 0,
+      pendingOrderCount: 0,
+      networks,
+    });
+  }
+
+  let totalVerifiedUsd = 0n;
+  let totalPendingUsd = 0n;
+  let totalVerifiedSpx = 0n;
+  let totalPendingSpx = 0n;
+  let totalVerifiedOrderCount = 0;
+  let totalPendingOrderCount = 0;
+
+  for (const row of invRows.results || []) {
+    const rawSymbol = String(row.asset || 'USDT').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!ALLOWED_TREASURY_ASSET_SET.has(rawSymbol)) continue;
+    const assetEntry = assetMap.get(rawSymbol);
+    const amountScaled = parseUnits(String(row.amount_usdt ?? '0'), 8) ?? 0n;
+    const spxScaled = parseUnits(String(row.allocation_spx ?? '0'), 8) ?? 0n;
+    const priceScaled = parseUnits(String(row.token_price_snapshot ?? '0'), 6) ?? 0n;
+    const usdScaled = rawSymbol === 'USDT'
+      ? (parseUnits(String(row.amount_usdt ?? '0'), 6) ?? (spxScaled * priceScaled) / 100_000_000n)
+      : (spxScaled * priceScaled) / 100_000_000n;
+    const network = String(row.chain || 'Unknown').slice(0, 64);
+    const netEntry = assetEntry.networks.get(network) || { verified: 0n, pending: 0n, orderCount: 0, pendingOrderCount: 0 };
+    const stageEntry = stageAgg.get(row.sale_stage_id);
+
+    if (row.payment_status === 'Verified') {
+      assetEntry.verifiedAmount += amountScaled;
+      assetEntry.verifiedUsd += usdScaled;
+      totalVerifiedUsd += usdScaled;
+      assetEntry.orderCount += 1;
+      netEntry.verified += amountScaled;
+      netEntry.orderCount += 1;
+      totalVerifiedSpx += spxScaled;
+      totalVerifiedOrderCount += 1;
+      if (stageEntry) {
+        stageEntry.verifiedSpx += spxScaled;
+        stageEntry.raisedUsdt += usdScaled;
+        stageEntry.verifiedOrders += 1;
+      }
+    } else if (row.payment_status === 'Pending') {
+      assetEntry.pendingAmount += amountScaled;
+      totalPendingUsd += usdScaled;
+      assetEntry.pendingOrderCount += 1;
+      netEntry.pending += amountScaled;
+      netEntry.pendingOrderCount += 1;
+      totalPendingSpx += spxScaled;
+      totalPendingOrderCount += 1;
+      if (stageEntry) {
+        stageEntry.pendingSpx += spxScaled;
+        stageEntry.pendingUsdt += usdScaled;
+        stageEntry.pendingOrders += 1;
+      }
+    }
+    assetEntry.networks.set(network, netEntry);
+  }
+
+  for (const row of orderRows.results || []) {
+    const rawSymbol = String(row.asset || '').trim().toUpperCase();
+    if (!ALLOWED_TREASURY_ASSET_SET.has(rawSymbol)) continue;
+    const assetEntry = assetMap.get(rawSymbol);
+    const decimals = Number(row.asset_decimals || 8);
+    const rawAmt = row.payment_status === 'Confirmed'
+      ? BigInt(row.received_amount_units || row.expected_amount_units || '0')
+      : BigInt(row.expected_amount_units || '0');
+    const amountScaled = decimals === 8
+      ? rawAmt
+      : decimals < 8
+        ? rawAmt * 10n ** BigInt(8 - decimals)
+        : rawAmt / 10n ** BigInt(decimals - 8);
+    const spxScaled = row.payment_status === 'Confirmed'
+      ? BigInt(row.credited_spx_units || '0')
+      : BigInt(row.reserved_spx_units || '0');
+    const priceScaled = BigInt(row.token_price_usd_micro || '0');
+    const usdScaled = (spxScaled * priceScaled) / 100_000_000n;
+    const network = String(row.network || 'Unknown').slice(0, 64);
+    const netEntry = assetEntry.networks.get(network) || { verified: 0n, pending: 0n, orderCount: 0, pendingOrderCount: 0 };
+    const stageEntry = stageAgg.get(row.sale_stage_id);
+
+    if (row.payment_status === 'Confirmed') {
+      assetEntry.verifiedAmount += amountScaled;
+      assetEntry.verifiedUsd += usdScaled;
+      totalVerifiedUsd += usdScaled;
+      assetEntry.orderCount += 1;
+      netEntry.verified += amountScaled;
+      netEntry.orderCount += 1;
+      totalVerifiedSpx += spxScaled;
+      totalVerifiedOrderCount += 1;
+      if (stageEntry) {
+        stageEntry.verifiedSpx += spxScaled;
+        stageEntry.raisedUsdt += usdScaled;
+        stageEntry.verifiedOrders += 1;
+      }
+    } else if (row.payment_status === 'Pending Verification') {
+      assetEntry.pendingAmount += amountScaled;
+      totalPendingUsd += usdScaled;
+      assetEntry.pendingOrderCount += 1;
+      netEntry.pending += amountScaled;
+      netEntry.pendingOrderCount += 1;
+      totalPendingSpx += spxScaled;
+      totalPendingOrderCount += 1;
+      if (stageEntry) {
+        stageEntry.pendingSpx += spxScaled;
+        stageEntry.pendingUsdt += usdScaled;
+        stageEntry.pendingOrders += 1;
+      }
+    }
+    assetEntry.networks.set(network, netEntry);
+  }
+
+  let totalSaleCapSpx = 0n;
+  const stagePrep = (stageRows.results || []).map((row) => {
+    const capScaled = parseUnits(String(row.token_allocation_cap ?? '0'), 8) ?? 0n;
+    totalSaleCapSpx += capScaled;
+    const agg = stageAgg.get(row.id) || { verifiedSpx: 0n, pendingSpx: 0n, raisedUsdt: 0n, pendingUsdt: 0n, verifiedOrders: 0, pendingOrders: 0 };
+    const remaining = capScaled - agg.verifiedSpx - agg.pendingSpx;
+    const effectiveStatus = capScaled > 0n && agg.verifiedSpx >= capScaled ? 'Sold Out' : row.status;
+    return {
+      id: row.id,
+      name: row.name,
+      shortName: row.short_name,
+      status: effectiveStatus,
+      enabled: Boolean(row.enabled),
+      priceUsdt: String(row.token_price ?? '0'),
+      capSpx: String(row.token_allocation_cap ?? '0'),
+      verifiedSpx: formatUnits(agg.verifiedSpx, 8),
+      pendingSpx: formatUnits(agg.pendingSpx, 8),
+      remainingSpx: formatUnits(remaining > 0n ? remaining : 0n, 8),
+      raisedUsdt: formatUnits(agg.raisedUsdt, 6),
+      raisedUsdValue: formatUnits(agg.raisedUsdt, 6),
+      pendingUsdt: formatUnits(agg.pendingUsdt, 6),
+      pendingUsdValue: formatUnits(agg.pendingUsdt, 6),
+      percentOfStageSold: pctScaled(agg.verifiedSpx, capScaled),
+      percentOfStageFilled: pctScaled(agg.verifiedSpx + agg.pendingSpx, capScaled),
+      verifiedOrderCount: agg.verifiedOrders,
+      pendingOrderCount: agg.pendingOrders,
+      sellers: computeStageSellers(row.id, agg.verifiedSpx, agg.pendingSpx),
+      startDate: row.start_date || '',
+      endDate: row.end_date || '',
+      _verifiedSpx: agg.verifiedSpx,
+    };
+  });
+
+  const stages = stagePrep.map(({ _verifiedSpx, ...rest }) => ({
+    ...rest,
+    percentOfTotalSale: pctScaled(_verifiedSpx, totalSaleCapSpx),
+  }));
+
+  const assets = Array.from(assetMap.values()).map((entry) => {
+    const networks = Array.from(entry.networks.entries()).map(([network, net]) => {
+      const configured = isNetworkTreasuryConfigured(network, treasuryCfg?.networks?.[network], env, treasuryCfg);
+      return {
+        network,
+        amount: formatUnits(net.verified, 8),
+        pendingAmount: formatUnits(net.pending, 8),
+        orderCount: net.orderCount,
+        pendingOrderCount: net.pendingOrderCount,
+        configured,
+        availabilityLabel: configured ? 'Available' : 'Not yet available',
+      };
+    });
+    const assetConfigured = networks.some((n) => n.configured);
+    return {
+      symbol: entry.symbol,
+      name: entry.name,
+      amount: formatUnits(entry.verifiedAmount, 8),
+      pendingAmount: formatUnits(entry.pendingAmount, 8),
+      usdValue: formatUnits(entry.verifiedUsd, 6),
+      percentOfTreasury: pctScaled(entry.verifiedUsd, totalVerifiedUsd),
+      orderCount: entry.orderCount,
+      pendingOrderCount: entry.pendingOrderCount,
+      isTrackedDefault: true,
+      configured: assetConfigured,
+      availabilityLabel: assetConfigured ? 'Available' : 'Not yet available',
+      networks,
+    };
+  });
+
+  return {
+    updatedAt: nowIso(),
+    totals: {
+      verifiedUsdEquivalent: formatUnits(totalVerifiedUsd, 6),
+      pendingUsdEquivalent: formatUnits(totalPendingUsd, 6),
+      verifiedSpxSold: formatUnits(totalVerifiedSpx, 8),
+      pendingSpxReserved: formatUnits(totalPendingSpx, 8),
+      totalSaleCapSpx: formatUnits(totalSaleCapSpx, 8),
+      percentTotalSaleSold: pctScaled(totalVerifiedSpx, totalSaleCapSpx),
+      verifiedOrderCount: totalVerifiedOrderCount,
+      pendingOrderCount: totalPendingOrderCount,
+    },
+    assets,
+    stages,
+  };
+}
+
 export async function handlePortalData(request, env, url, user) {
+  if (url.pathname === '/api/public/treasury' && request.method === 'GET') {
+    return json(await buildPublicTreasurySnapshot(env));
+  }
   const admin = await isAdmin(user);
   if (url.pathname === '/api/portal' && request.method === 'GET') {
     if (!user) return fail('Authentication required.', 401);
     const config = await getConfig(env);
     const investorRows = await env.DB.prepare(admin
-      ? 'SELECT * FROM investors ORDER BY registration_date DESC'
-      : 'SELECT * FROM investors WHERE id = ?').bind(...(admin ? [] : [user.investorId])).all();
+      ? `SELECT i.*, EXISTS(SELECT 1 FROM users u JOIN investor_auth_credentials c ON c.user_id=u.id WHERE u.investor_id=i.id AND c.enrolled_at IS NOT NULL) AS two_factor_enabled
+           FROM investors i ORDER BY i.registration_date DESC`
+      : `SELECT i.*, EXISTS(SELECT 1 FROM users u JOIN investor_auth_credentials c ON c.user_id=u.id WHERE u.investor_id=i.id AND c.enrolled_at IS NOT NULL) AS two_factor_enabled
+           FROM investors i WHERE i.id = ?`).bind(...(admin ? [] : [user.investorId])).all();
     const stageRows = await env.DB.prepare('SELECT * FROM sale_stages ORDER BY CASE id WHEN \'angel\' THEN 1 WHEN \'private\' THEN 2 ELSE 3 END').all();
     const investmentQuery = admin
       ? `SELECT i.*, p.name AS investor_name, s.name AS stage_name, u.email AS reviewed_by_email,
@@ -209,15 +629,36 @@ export async function handlePortalData(request, env, url, user) {
     const notificationRows = await env.DB.prepare(admin
       ? "SELECT * FROM notifications WHERE recipient_role='admin' ORDER BY created_at DESC LIMIT 100"
       : "SELECT * FROM notifications WHERE investor_id=? ORDER BY created_at DESC LIMIT 100").bind(...(admin ? [] : [user.investorId])).all();
-    const networkRows = Object.fromEntries(NETWORKS.map((network) => [network, {
-      network, address: '', contractAddress: '', assetSymbol: 'USDT',
-      confirmationsRequired: EXPLORERS[network][1], explorerBaseUrl: EXPLORERS[network][0],
-      ...(config.treasury?.networks?.[network] || {}),
-    }]));
+    const networkRows = Object.fromEntries(NETWORKS.map((network) => {
+      const merged = {
+        network, address: '', contractAddress: '', assetSymbol: 'USDT',
+        confirmationsRequired: EXPLORERS[network][1], explorerBaseUrl: EXPLORERS[network][0],
+        ...(config.treasury?.networks?.[network] || {}),
+      };
+      const configured = isNetworkTreasuryConfigured(network, merged, env, config.treasury);
+      return [network, { ...merged, configured, availabilityLabel: configured ? 'Available' : 'Not yet available' }];
+    }));
+    const orderRows = await env.DB.prepare(admin
+      ? 'SELECT * FROM ico_orders ORDER BY created_at DESC LIMIT 200'
+      : 'SELECT * FROM ico_orders WHERE investor_id=? ORDER BY created_at DESC LIMIT 200')
+      .bind(...(admin ? [] : [user.investorId])).all();
+    const publicTreasuryConfig = {
+      platformName: config.treasury?.platformName || '',
+      supportEmail: config.treasury?.supportEmail || '',
+      networks: networkRows,
+      xpubConfigured: {
+        btc_p2wpkh: Boolean(resolveConfiguredXpub('Bitcoin (Native SegWit)', env, config.treasury)),
+        zec_taddr: Boolean(resolveConfiguredXpub('Zcash (Transparent)', env, config.treasury)),
+        evm: Boolean(resolveConfiguredXpub('Ethereum (ETH)', env, config.treasury)),
+        tron: Boolean(resolveConfiguredXpub('TRON (TRC-20)', env, config.treasury)),
+      },
+    };
     const investor = investorRows.results[0] ? rowToInvestor(investorRows.results[0]) : null;
     return json({
       user: { id: user.id, email: user.email, name: user.name, role: user.role, investorId: user.investorId },
       investors: investorRows.results.map(rowToInvestor), stages: stageRows.results.map(rowToStage), investments,
+      orders: (orderRows.results || []).map(rowToOrder),
+      checkoutRoutes: buildPublicCheckoutRoutes(env, config.treasury),
       transactions: txns, auditLogs: auditRows.results, priceChangeLogs: [],
       notifications: notificationRows.results.map((row) => ({
         id: row.id, investorId: row.investor_id, recipientRole: row.recipient_role,
@@ -225,8 +666,9 @@ export async function handlePortalData(request, env, url, user) {
         read: Boolean(row.read_at),
       })),
       mainnetConfig: { mainnetStatus: 'Coming Soon', distributionStatus: 'Pre-Launch Locked', claimAvailable: false, spxTokenContract: '', launchAnnouncement: 'Token claiming and distribution are disabled.', distributionStartDate: null },
-      treasuryConfig: { ...config.treasury, networks: networkRows },
+      treasuryConfig: publicTreasuryConfig,
       realPaymentsEnabled: realPaymentsEnabled(env),
+      paymentKillSwitch: await getPaymentKillSwitch(env),
       supportTickets: admin ? (await env.DB.prepare(`SELECT t.id,t.investor_id AS investorId,i.name AS investorName,i.email AS investorEmail,
         t.category,t.subject,t.message,t.status,t.created_at AS createdAt FROM support_tickets t
         JOIN investors i ON i.id=t.investor_id ORDER BY t.created_at DESC LIMIT 200`).all()).results : [],
@@ -234,7 +676,17 @@ export async function handlePortalData(request, env, url, user) {
     });
   }
 
-  if (url.pathname === '/api/auth/me' || url.pathname.startsWith('/api/auth/')) return null;
+  if (url.pathname === '/api/auth/me') return null;
+  if (
+    url.pathname.startsWith('/api/auth/recovery-hold') ||
+    url.pathname.startsWith('/api/auth/passkey') ||
+    url.pathname.startsWith('/api/admin/treasury/proposals') ||
+    url.pathname.startsWith('/api/admin/recovery-holds')
+  ) {
+    const govRes = await handleGovernanceRoutes(request, env, url, user, readJson);
+    if (govRes) return govRes;
+  }
+  if (url.pathname.startsWith('/api/auth/')) return null;
   if (!user) return fail('Authentication required.', 401);
   if (url.pathname.startsWith('/api/admin/') && !admin) return fail('Administrator access required.', 403);
 
@@ -352,9 +804,407 @@ export async function handlePortalData(request, env, url, user) {
     return fail('SPX claims are disabled. A verified SPIF link and an implemented, enabled claim system are required.', 403);
   }
 
+  if (url.pathname === '/api/investor/orders' && request.method === 'GET') {
+    const rows = await env.DB.prepare(admin
+      ? 'SELECT * FROM ico_orders ORDER BY created_at DESC LIMIT 200'
+      : 'SELECT * FROM ico_orders WHERE investor_id=? ORDER BY created_at DESC LIMIT 200')
+      .bind(...(admin ? [] : [user.investorId])).all();
+    return json({ orders: (rows.results || []).map(rowToOrder) });
+  }
+
+  if (
+    (url.pathname === '/api/quote' ||
+      url.pathname === '/api/quotes' ||
+      url.pathname === '/api/investor/quote' ||
+      url.pathname === '/api/investor/btc-quote') &&
+    request.method === 'POST'
+  ) {
+    if (admin || !user.investorId) return fail('Investor access required.', 403);
+    if (!await checkOpsRateLimit(env, `quote:${user.id}`, 20, 900)) {
+      return json({ code: 'RATE_LIMITED', error: 'Too many quote requests. Try again later.' }, 429);
+    }
+    const killSwitch = await getPaymentKillSwitch(env);
+    if (killSwitch.engaged) {
+      return json({ code: 'PAYMENT_KILL_SWITCH_ENGAGED', error: 'Payments are temporarily halted by emergency kill switch.' }, 503);
+    }
+    if (!realPaymentsEnabled(env)) {
+      return json({ code: 'PAYMENTS_DISABLED', error: 'Not yet available: payments are closed.' }, 403);
+    }
+    const body = await readJson(request);
+    if (!body) return fail('Invalid request body.');
+    const config = await getConfig(env);
+    const requestedChain = typeof body.network === 'string' && body.network.trim()
+      ? body.network.trim()
+      : typeof body.chain === 'string' && body.chain.trim()
+        ? body.chain.trim()
+        : (url.pathname === '/api/investor/btc-quote' ? 'Bitcoin (Native SegWit)' : '');
+    const cfg = getAssetNetworkConfig(requestedChain);
+    if (!cfg) {
+      return json({
+        code: 'TREASURY_NOT_CONFIGURED',
+        error: 'Not yet available: no treasury address or watch-only xpub is configured for this asset or network.',
+      }, 503);
+    }
+    const requestedAsset = typeof body.asset === 'string' && body.asset.trim()
+      ? body.asset.trim().toUpperCase()
+      : cfg.asset;
+    if (requestedAsset !== cfg.asset) {
+      return fail(`Asset ${requestedAsset} is not valid for ${cfg.network}. Expected ${cfg.asset}.`, 400);
+    }
+    const xpub = resolveConfiguredXpub(cfg.network, env, config.treasury);
+    if (!xpub) {
+      return json({
+        code: 'TREASURY_NOT_CONFIGURED',
+        error: 'Not yet available: no treasury address or watch-only xpub is configured for this asset or network.',
+      }, 503);
+    }
+
+    const investor = await env.DB.prepare("SELECT * FROM investors WHERE id=? AND user_id=? AND account_status!='Suspended'")
+      .bind(user.investorId, user.id).first();
+    if (!investor || investor.account_status !== 'Verified') {
+      return fail('Your investor account must be verified before requesting a quote.', 403);
+    }
+    if (investor.spif_status !== 'verified' || !investor.spif_address) {
+      return fail('Link and verify your SPIF address in Account Settings before purchasing SPX.', 403);
+    }
+
+    const stageId = typeof body.stageId === 'string' ? body.stageId : 'public';
+    const stageSellers = activeStageSellers(stageId);
+    if (stageSellers.length === 0) {
+      return json({ code: 'SELLER_POOLS_REQUIRED', error: 'Cannot open quote while stage seller pools are blank.' }, 409);
+    }
+    const stage = await env.DB.prepare("SELECT * FROM sale_stages WHERE id=? AND enabled=1 AND status='Active'").bind(stageId).first();
+    if (!stage) return fail('Selected sale stage is not active.', 409);
+    const today = new Date().toISOString().slice(0, 10);
+    if (!stage.start_date || !stage.end_date || today < stage.start_date || today > stage.end_date) {
+      return fail('Selected sale stage is outside its configured sale dates.', 409);
+    }
+
+    let expectedTokenContract = null;
+    try {
+      expectedTokenContract = resolveExpectedTokenContractForNetwork(cfg.network, cfg.tokenContract, env);
+    } catch (err) {
+      return json({ code: 'TESTNET_TOKEN_CONTRACT_REQUIRED', error: err?.message || 'Testnet token contract is not configured.' }, 503);
+    }
+
+    const rawAmount = body.amount ?? body.assetAmount ?? body.btcAmount ?? body.usdtAmount;
+    let amountUnits;
+    try {
+      amountUnits = parseDecimalToUnits(String(rawAmount ?? ''), cfg.decimals);
+    } catch {
+      return fail(`Enter a valid decimal amount for ${cfg.asset} (up to ${cfg.decimals} decimals).`, 400);
+    }
+    if (amountUnits <= 0n) return fail('Quote amount must be greater than zero.', 400);
+
+    if (cfg.network === 'Zcash (Transparent)') {
+      const recentZec = await env.DB.prepare(
+        "SELECT tx_hash, payment_status FROM ico_orders WHERE network='Zcash (Transparent)' ORDER BY derivation_index DESC LIMIT ?",
+      ).bind(ZEC_ADDRESS_GAP_LIMIT).all();
+      const rows = recentZec.results || [];
+      const unpaidStreak = rows.length >= ZEC_ADDRESS_GAP_LIMIT && rows.every((r) => !r.tx_hash && (r.payment_status === 'Pending Payment' || r.payment_status === 'Expired'));
+      if (unpaidStreak) {
+        return json({ code: 'ZEC_GAP_LIMIT_REACHED', error: `Zcash transparent address gap limit (${ZEC_ADDRESS_GAP_LIMIT}) reached. Complete or reconcile pending orders first.` }, 429);
+      }
+    }
+
+    const nowMs = Date.now();
+    const priceSample = await fetchAssetUsdPriceSample(cfg.asset);
+    if (!isPriceFeedFresh(priceSample, nowMs, MAX_PRICE_FEED_AGE_MS)) {
+      await enqueueAlert(env, {
+        eventType: 'price_feed_stale',
+        severity: 'high',
+        subject: `[HIGH] Stale Price Feed Detected (${cfg.asset}/USD)`,
+        payload: {
+          asset: cfg.asset,
+          network: cfg.network,
+          sourceHealthy: Boolean(priceSample?.sourceHealthy),
+          fetchedAtMs: Number.isFinite(priceSample?.fetchedAtMs) ? priceSample.fetchedAtMs : null,
+          ageMs: Number.isFinite(priceSample?.fetchedAtMs) ? nowMs - priceSample.fetchedAtMs : null,
+        },
+        attemptNow: true,
+      });
+      return json({ code: 'PRICE_FEED_STALE', error: `Live ${cfg.asset}/USD price feed is stale or unavailable. Quotes are paused.` }, 503);
+    }
+
+    let tokenPriceUsdMicro;
+    let minUsdMicro;
+    let maxUsdMicro;
+    let capSpxUnits;
+    try {
+      tokenPriceUsdMicro = parseDecimalToUnits(String(stage.token_price), 6);
+      minUsdMicro = parseDecimalToUnits(String(stage.min_investment_usdt), 6);
+      maxUsdMicro = parseDecimalToUnits(String(stage.max_investment_usdt), 6);
+      capSpxUnits = parseDecimalToUnits(String(stage.token_allocation_cap), 8);
+    } catch {
+      return fail('Sale stage pricing or cap configuration is invalid.', 503);
+    }
+    if (tokenPriceUsdMicro <= 0n || capSpxUnits <= 0n) return fail('Sale stage pricing or cap configuration is invalid.', 503);
+
+    const lockedUsdMicro = computeUsdMicroFromAsset(amountUnits, cfg.decimals, priceSample.rateUsdMicro);
+    if (lockedUsdMicro < minUsdMicro || lockedUsdMicro > maxUsdMicro) {
+      return fail(`Order USD value ($${formatFixedUnits(lockedUsdMicro, 6)}) is outside stage limits ($${stage.min_investment_usdt} - $${stage.max_investment_usdt}).`, 400);
+    }
+    const reservedSpxUnits = computeSpxUnitsFromAsset(amountUnits, cfg.decimals, priceSample.rateUsdMicro, tokenPriceUsdMicro);
+    if (reservedSpxUnits <= 0n) return fail('Quote amount is too small to allocate SPX.', 400);
+
+    // Atomically allocate a strictly monotonic, never-reused derivation index for this family
+    const counterRow = await env.DB.prepare(
+      `UPDATE ico_derivation_counters
+          SET next_index = next_index + 1, updated_at = ?
+        WHERE family = ?
+        RETURNING next_index - 1 AS allocated_index`,
+    ).bind(nowIso(), cfg.addressFamily).first();
+    if (!counterRow || typeof counterRow.allocated_index !== 'number') {
+      return fail('Address derivation counter is unavailable.', 503);
+    }
+    const derivationIndex = counterRow.allocated_index;
+    const derived = deriveDepositAddressForNetwork(cfg.network, xpub, derivationIndex);
+
+    const orderId = newId('ORD');
+    const quoteExpiresAtMs = nowMs + QUOTE_LOCK_TTL_MS;
+    const timestamp = nowIso();
+
+    const batchResults = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO ico_orders (
+        id, investor_id, user_id, sale_stage_id, asset, network, asset_decimals, token_contract,
+        deposit_address, derivation_family, derivation_index, derivation_path, chain_mode,
+        min_confirmations, requires_dual_source, expected_amount_units, rate_usd_micro,
+        token_price_usd_micro, locked_usd_micro, reserved_spx_units, quote_created_at_ms,
+        quote_expires_at_ms, price_fetched_at_ms, payment_status, created_at, updated_at
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Payment', ?, ?
+        WHERE CAST(? AS INTEGER)
+          + COALESCE((SELECT SUM(allocation_units) FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'), 0)
+          + COALESCE((SELECT SUM(CAST(reserved_spx_units AS INTEGER)) FROM ico_orders WHERE sale_stage_id=? AND (
+              payment_status IN ('Pending Verification', 'Confirmed')
+              OR (payment_status = 'Pending Payment' AND quote_expires_at_ms > ?)
+            )), 0)
+          <= CAST(? AS INTEGER)`).bind(
+        orderId, investor.id, user.id, stage.id, cfg.asset, cfg.network, cfg.decimals, expectedTokenContract,
+        derived.address, cfg.addressFamily, derivationIndex, derived.derivationPath, derived.chainMode,
+        cfg.minConfirmations, cfg.requiresDualSource ? 1 : 0, amountUnits.toString(), priceSample.rateUsdMicro.toString(),
+        tokenPriceUsdMicro.toString(), lockedUsdMicro.toString(), reservedSpxUnits.toString(), nowMs,
+        quoteExpiresAtMs, priceSample.fetchedAtMs, timestamp, timestamp,
+        reservedSpxUnits.toString(), stage.id, stage.id, nowMs, capSpxUnits.toString(),
+      ),
+      env.DB.prepare(`INSERT INTO ico_used_deposit_addresses (address, family, derivation_index, order_id, created_at)
+        SELECT ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM ico_orders WHERE id=?)`)
+        .bind(derived.address, cfg.addressFamily, derivationIndex, orderId, timestamp, orderId),
+      env.DB.prepare(`INSERT INTO audit_events (timestamp, actor_user_id, actor_email, action, target_id, details)
+        SELECT ?, ?, ?, 'Created Watch-Only Quote', ?, ?
+        WHERE EXISTS (SELECT 1 FROM ico_orders WHERE id=?)`)
+        .bind(timestamp, user.id, user.email, orderId, `Quoted ${formatFixedUnits(amountUnits, cfg.decimals)} ${cfg.asset} on ${cfg.network} (index ${derivationIndex}) for ${formatFixedUnits(reservedSpxUnits, 8)} SPX.`, orderId),
+    ]);
+
+    if (!batchResults[0]?.meta?.changes) {
+      return json({ code: 'STAGE_CAP_EXCEEDED', error: 'Requested allocation exceeds this stage remaining cap.' }, 409);
+    }
+    const created = await env.DB.prepare('SELECT * FROM ico_orders WHERE id=?').bind(orderId).first();
+    return json({ ok: true, order: rowToOrder(created) }, 201);
+  }
+
+  const verifyOrderMatch = url.pathname.match(/^\/api\/investor\/orders\/([^/]+)\/verify$/);
+  if (verifyOrderMatch && request.method === 'POST') {
+    const orderId = verifyOrderMatch[1];
+    if (!await checkOpsRateLimit(env, `order-verify:${user.id}`, 30, 900)) {
+      return json({ code: 'RATE_LIMITED', error: 'Too many verification attempts. Try again later.' }, 429);
+    }
+    const order = await env.DB.prepare('SELECT * FROM ico_orders WHERE id=?').bind(orderId).first();
+    if (!order) return fail('Order not found.', 404);
+    if (!admin && order.investor_id !== user.investorId) return fail('Order access denied.', 403);
+    if (!order.previously_confirmed) {
+      const killSwitch = await getPaymentKillSwitch(env);
+      if (killSwitch.engaged) {
+        return json({ code: 'PAYMENT_KILL_SWITCH_ENGAGED', error: 'Payments are temporarily halted by emergency kill switch.' }, 503);
+      }
+      if (!realPaymentsEnabled(env)) {
+        return json({ code: 'PAYMENTS_DISABLED', error: 'Not yet available: payments are closed.' }, 403);
+      }
+    }
+    const body = await readJson(request);
+    const rawTxHash = typeof body?.txHash === 'string' && body.txHash.trim()
+      ? body.txHash.trim()
+      : (order.tx_hash || '');
+    const isEvm = ['Ethereum (ETH)', 'Ethereum (ERC-20)', 'Arbitrum One', 'BNB Smart Chain (BEP-20)', 'Polygon (POS)'].includes(order.network);
+    const txHash = rawTxHash.toLowerCase();
+    const txPattern = isEvm ? /^0x[0-9a-f]{64}$/ : /^[0-9a-f]{64}$/;
+    if (!txPattern.test(txHash)) return fail(`Enter a valid transaction hash for ${order.network}.`, 400);
+    if (order.tx_hash && order.tx_hash.toLowerCase() !== txHash) {
+      return json({ code: 'ORDER_TX_LOCKED', error: 'This order is already bound to a different transaction hash.' }, 409);
+    }
+
+    let check;
+    try {
+      check = await verifyDepositOnChain({
+        txid: txHash,
+        network: order.network,
+        asset: order.asset,
+        expectedAddress: order.deposit_address,
+        expectedTokenContract: order.token_contract || null,
+      }, env);
+    } catch (err) {
+      await recordErrorEvent(env, {
+        route: url.pathname,
+        method: request.method,
+        statusCode: 503,
+        errorCode: 'VERIFIER_UNAVAILABLE',
+        error: err,
+      });
+      await enqueueAlert(env, {
+        eventType: 'verification_failed',
+        severity: 'high',
+        subject: `[HIGH] Deposit Verification Failed (${order.network})`,
+        payload: { orderId: order.id, network: order.network, asset: order.asset, txHash, reason: sanitizeAuditDetails(err?.message || 'Verifier error', 240) },
+        attemptNow: true,
+      });
+      return json({ code: 'VERIFIER_UNAVAILABLE', error: err?.message || 'On-chain verifier is temporarily unavailable.' }, 503);
+    }
+
+    if (!check.found) {
+      return json({ ok: false, status: order.payment_status, message: 'Transaction not yet found on-chain.' }, 404);
+    }
+
+    const stage = await env.DB.prepare('SELECT token_allocation_cap FROM sale_stages WHERE id=?').bind(order.sale_stage_id).first();
+    const capSpxUnits = stage ? parseDecimalToUnits(String(stage.token_allocation_cap), 8) : 0n;
+    const nowMs = Date.now();
+    const usedInvRow = await env.DB.prepare("SELECT COALESCE(SUM(allocation_units), 0) AS total FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'")
+      .bind(order.sale_stage_id).first();
+    const usedOrdersRow = await env.DB.prepare(
+      `SELECT COALESCE(SUM(CAST(CASE WHEN payment_status='Confirmed' THEN credited_spx_units ELSE reserved_spx_units END AS INTEGER)), 0) AS total
+         FROM ico_orders
+        WHERE sale_stage_id=? AND id<>? AND (
+          payment_status IN ('Pending Verification', 'Confirmed')
+          OR (payment_status = 'Pending Payment' AND quote_expires_at_ms > ?)
+        )`,
+    ).bind(order.sale_stage_id, order.id, nowMs).first();
+    const usedTotal = BigInt(usedInvRow?.total ?? 0) + BigInt(usedOrdersRow?.total ?? 0);
+    const remainingCapSpxUnits = capSpxUnits > usedTotal ? capSpxUnits - usedTotal : 0n;
+
+    const settlement = evaluateMultiAssetSettlement({
+      network: order.network,
+      asset: order.asset,
+      observedNetwork: check.network,
+      tokenContract: order.token_contract || null,
+      observedTokenContract: check.tokenContract || null,
+      expectedAmountUnits: BigInt(order.expected_amount_units),
+      receivedUnits: BigInt(check.receivedUnits ?? 0n),
+      reservedSpxUnits: BigInt(order.reserved_spx_units),
+      remainingCapSpxUnits,
+      tokenPriceUsdMicro: BigInt(order.token_price_usd_micro),
+      rateUsdMicro: BigInt(order.rate_usd_micro),
+      quoteExpiresAtMs: order.quote_expires_at_ms,
+      observedAtMs: nowMs,
+      confirmations: check.confirmations,
+      minConfirmations: order.min_confirmations,
+      requiresDualSource: Boolean(order.requires_dual_source),
+      sourceCount: check.sourceCount,
+      sourcesAgreed: check.sourcesAgreed,
+      previouslyConfirmed: Boolean(order.previously_confirmed),
+      previousBlockHash: order.block_hash || null,
+      observedBlockHash: check.blockHash || null,
+    });
+
+    const timestamp = nowIso();
+    const statements = [];
+
+    if (settlement.paymentStatus === 'Confirmed' && !order.previously_confirmed) {
+      const refs = Array.isArray(check.outputRefs) && check.outputRefs.length > 0
+        ? check.outputRefs
+        : [{ outputRef: 'tx:aggregate', amountUnits: BigInt(check.receivedUnits ?? 0n) }];
+      for (const ref of refs) {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO ico_credited_outputs (network, tx_hash, output_ref, order_id, amount_units, spx_units, block_height, block_hash, status, credited_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+          ).bind(
+            order.network,
+            txHash,
+            String(ref.outputRef),
+            order.id,
+            BigInt(ref.amountUnits ?? 0n).toString(),
+            settlement.creditedSpxUnits.toString(),
+            check.blockHeight ?? null,
+            check.blockHash ?? null,
+            timestamp,
+          ),
+        );
+      }
+      statements.push(
+        env.DB.prepare(`UPDATE ico_orders SET
+          tx_hash=?, received_amount_units=?, refund_amount_units=?, credited_spx_units=?,
+          block_height=?, block_hash=?, confirmations=?, source_count=?, sources_agreed=?,
+          payment_status='Confirmed', settlement_outcome=?, previously_confirmed=1,
+          last_verified_at=?, updated_at=?
+          WHERE id=? AND previously_confirmed=0`).bind(
+          txHash, BigInt(check.receivedUnits ?? 0n).toString(), settlement.refundAssetUnits.toString(), settlement.creditedSpxUnits.toString(),
+          check.blockHeight ?? null, check.blockHash ?? null, check.confirmations, check.sourceCount, check.sourcesAgreed ? 1 : 0,
+          settlement.outcome, timestamp, timestamp, order.id,
+        ),
+        auditStatement(env, user, 'Confirmed Watch-Only Order', order.id, `${settlement.outcome}: ${settlement.reason}`, timestamp),
+      );
+      try {
+        const res = await env.DB.batch(statements);
+        const orderUpdateIdx = refs.length;
+        if (!res[orderUpdateIdx]?.meta?.changes) {
+          return json({ code: 'ORDER_CONCURRENT_UPDATE', error: 'Order was concurrently updated.' }, 409);
+        }
+      } catch (err) {
+        if (String(err?.message).includes('UNIQUE') || String(err?.message).includes('PRIMARY KEY')) {
+          return json({ code: 'OUTPUT_ALREADY_CREDITED', error: 'One or more outputs from this transaction have already been credited.' }, 409);
+        }
+        throw err;
+      }
+    } else if (settlement.paymentStatus === 'Reorg Hold' && order.previously_confirmed) {
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE ico_orders SET
+          credited_spx_units='0', block_height=?, block_hash=?, confirmations=?, source_count=?, sources_agreed=?,
+          payment_status='Reorg Hold', settlement_outcome='reorg_revoked', last_verified_at=?, updated_at=?
+          WHERE id=?`).bind(
+          check.blockHeight ?? null, check.blockHash ?? null, check.confirmations, check.sourceCount, check.sourcesAgreed ? 1 : 0,
+          timestamp, timestamp, order.id,
+        ),
+        env.DB.prepare(`UPDATE ico_credited_outputs SET status='revoked', revoked_at=?, revoke_reason=? WHERE order_id=? AND status='active'`)
+          .bind(timestamp, settlement.reason, order.id),
+        auditStatement(env, user, 'Reorg Hold Triggered', order.id, settlement.reason, timestamp),
+      ]);
+      await enqueueAlert(env, {
+        eventType: 'reorg_hold_triggered',
+        severity: 'critical',
+        subject: `[CRITICAL] Reorg Hold Triggered (${order.id})`,
+        payload: { orderId: order.id, network: order.network, asset: order.asset, txHash, reason: settlement.reason },
+        attemptNow: true,
+      });
+    } else {
+      const nextPreviouslyConfirmed = order.previously_confirmed ? 1 : 0;
+      const nextCredited = settlement.paymentStatus === 'Confirmed' ? settlement.creditedSpxUnits.toString() : '0';
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE ico_orders SET
+          tx_hash=?, received_amount_units=?, refund_amount_units=?, credited_spx_units=?,
+          block_height=?, block_hash=?, confirmations=?, source_count=?, sources_agreed=?,
+          payment_status=?, settlement_outcome=?, previously_confirmed=?, last_verified_at=?, updated_at=?
+          WHERE id=?`).bind(
+          txHash, BigInt(check.receivedUnits ?? 0n).toString(), settlement.refundAssetUnits.toString(), nextCredited,
+          check.blockHeight ?? null, check.blockHash ?? null, check.confirmations, check.sourceCount, check.sourcesAgreed ? 1 : 0,
+          settlement.paymentStatus, settlement.outcome, nextPreviouslyConfirmed, timestamp, timestamp, order.id,
+        ),
+        auditStatement(env, user, 'Verified Watch-Only Order', order.id, `${settlement.paymentStatus} (${settlement.outcome}): ${settlement.reason}`, timestamp),
+      ]);
+    }
+
+    const updatedOrder = await env.DB.prepare('SELECT * FROM ico_orders WHERE id=?').bind(order.id).first();
+    return json({ ok: true, order: rowToOrder(updatedOrder), settlement: { outcome: settlement.outcome, reason: settlement.reason } });
+  }
+
   if (url.pathname === '/api/payments' && request.method === 'POST') {
     if (admin || !user.investorId) return fail('Investor access required.', 403);
+    if (!await checkOpsRateLimit(env, `payment-submit:${user.id}`, 15, 900)) {
+      return json({ code: 'RATE_LIMITED', error: 'Too many payment submissions. Try again later.' }, 429);
+    }
     const config = await getConfig(env);
+    const killSwitch = await getPaymentKillSwitch(env);
+    if (killSwitch.engaged) {
+      return json({ code: 'PAYMENT_KILL_SWITCH_ENGAGED', error: 'Payments are temporarily halted by emergency kill switch.' }, 503);
+    }
     if (!realPaymentsEnabled(env)) return fail('Payments are closed. Payment submissions are disabled.', 403);
     const investorIdentity = await env.DB.prepare('SELECT spif_address,spif_status FROM investors WHERE id=? AND user_id=?')
       .bind(user.investorId, user.id).first();
@@ -367,8 +1217,22 @@ export async function handlePortalData(request, env, url, user) {
     if (!stage) return fail('Selected sale stage is not active.');
     const today = new Date().toISOString().slice(0, 10);
     if (!stage.start_date || !stage.end_date || today < stage.start_date || today > stage.end_date) return fail('Selected sale stage is outside its configured sale dates.');
+    if (!NETWORKS.includes(body.chain)) {
+      if (ALLOWED_PAYMENT_NETWORKS.includes(body.chain) || ['BTC', 'ETH', 'ZEC'].includes(String(body.asset || '').toUpperCase())) {
+        return json({
+          code: 'TREASURY_NOT_CONFIGURED',
+          error: 'Not yet available: use the watch-only quote endpoint once a watch-only xpub is configured for this asset or network.',
+        }, 503);
+      }
+      return fail('Unsupported payment network.');
+    }
     const treasury = config.treasury?.networks?.[body.chain];
-    if (!NETWORKS.includes(body.chain) || !treasury?.address || !treasury?.contractAddress) return fail('This payment network is not configured.');
+    if (!treasury?.address?.trim() || !treasury?.contractAddress?.trim()) {
+      return json({
+        code: 'TREASURY_NOT_CONFIGURED',
+        error: 'Not yet available: no treasury address is configured for this asset or network.',
+      }, 503);
+    }
     if (!isValidWallet(body.chain, treasury.address) || !isValidWallet(body.chain, treasury.contractAddress)) return fail('This payment network has an invalid receiving address configuration.', 503);
     if (body.asset !== (treasury.assetSymbol || 'USDT')) return fail('Unsupported payment asset for this network.');
     const hash = typeof body.txHash === 'string' ? body.txHash.trim().toLowerCase() : '';
@@ -390,24 +1254,26 @@ export async function handlePortalData(request, env, url, user) {
     const allocationText = formatUnits(allocation, 8);
     const amountText = formatUnits(amount, 6);
     try {
-      await env.DB.batch([
+      const batchResults = await env.DB.batch([
         env.DB.prepare(`INSERT INTO investments (id, investor_id, sale_stage_id, chain, asset, tx_hash, amount_usdt,
           amount_usdt_micros, token_price_snapshot, allocation_spx, allocation_units, payment_status,
-          treasury_wallet, sender_wallet, submitted_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?
-          WHERE ? + COALESCE((SELECT SUM(allocation_units) FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'),0) <= ?`)
+          treasury_wallet, sender_wallet, submitted_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS INTEGER), 'Pending', ?, ?, ?
+          WHERE CAST(? AS INTEGER) + COALESCE((SELECT SUM(allocation_units) FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'),0) <= CAST(? AS INTEGER)`)
           .bind(id, investor.id, stage.id, body.chain, body.asset, hash, amountText, Number(amount), stage.token_price, allocationText, allocation.toString(), treasury.address, String(body.senderWallet).slice(0, 128), timestamp, allocation.toString(), stage.id, cap.toString()),
         env.DB.prepare(`INSERT INTO notifications (id, investor_id, recipient_role, title, message, category, created_at)
-          VALUES (?, ?, 'investor', 'Payment submitted', ?, 'payment', ?)`)
-          .bind(newId('NTF'), investor.id, `Submission ${id} is pending manual review.`, timestamp),
+          SELECT ?, ?, 'investor', 'Payment submitted', ?, 'payment', ?
+          WHERE EXISTS (SELECT 1 FROM investments WHERE id=?)`)
+          .bind(newId('NTF'), investor.id, `Submission ${id} is pending manual review.`, timestamp, id),
         env.DB.prepare(`INSERT INTO notifications (id, recipient_role, title, message, category, created_at)
-          VALUES (?, 'admin', 'Payment awaiting review', ?, 'payment', ?)`)
-          .bind(newId('NTF'), `${investor.name} submitted ${amountText} ${body.asset} on ${body.chain}.`, timestamp),
+          SELECT ?, 'admin', 'Payment awaiting review', ?, 'payment', ?
+          WHERE EXISTS (SELECT 1 FROM investments WHERE id=?)`)
+          .bind(newId('NTF'), `${investor.name} submitted ${amountText} ${body.asset} on ${body.chain}.`, timestamp, id),
         env.DB.prepare(`INSERT INTO audit_events (timestamp, actor_user_id, actor_email, action, target_id, details)
-          VALUES (?, ?, ?, 'Submitted Payment', ?, ?)`)
-          .bind(timestamp, user.id, user.email, id, `Submitted ${amountText} ${body.asset} on ${body.chain}; pending manual review.`),
+          SELECT ?, ?, ?, 'Submitted Payment', ?, ?
+          WHERE EXISTS (SELECT 1 FROM investments WHERE id=?)`)
+          .bind(timestamp, user.id, user.email, id, `Submitted ${amountText} ${body.asset} on ${body.chain}; pending manual review.`, id),
       ]);
-      const inserted = await env.DB.prepare('SELECT id FROM investments WHERE id=?').bind(id).first();
-      if (!inserted) return fail('Requested allocation exceeds this stage remaining cap.', 409);
+      if (!batchResults[0]?.meta?.changes) return fail('Requested allocation exceeds this stage remaining cap.', 409);
     } catch (error) {
       if (String(error?.message).includes('UNIQUE')) return fail('This chain and transaction hash have already been submitted.', 409);
       throw error;
@@ -419,7 +1285,11 @@ export async function handlePortalData(request, env, url, user) {
   if (reviewMatch && request.method === 'POST') {
     const body = await readJson(request);
     if (!body || !['Verified', 'Rejected'].includes(body.decision)) return fail('Choose an approval or rejection decision.');
-    if (body.decision === 'Verified' && !realPaymentsEnabled(env)) return fail('Payments are closed. Payment approvals are disabled.', 403);
+    if (body.decision === 'Verified') {
+      const killSwitch = await getPaymentKillSwitch(env);
+      if (killSwitch.engaged) return json({ code: 'PAYMENT_KILL_SWITCH_ENGAGED', error: 'Payments are temporarily halted by emergency kill switch.' }, 503);
+      if (!realPaymentsEnabled(env)) return fail('Payments are closed. Payment approvals are disabled.', 403);
+    }
     const note = String(body.note || '').trim().slice(0, 1000);
     if (!note) return fail('A review note is required.');
     const timestamp = nowIso();
@@ -467,6 +1337,7 @@ export async function handlePortalData(request, env, url, user) {
 
   if (url.pathname === '/api/investor/profile' && request.method === 'PATCH') {
     if (admin || !user.investorId) return fail('Investor access required.', 403);
+    if (!await checkOpsRateLimit(env, `profile-update:${user.id}`, 20, 900)) return fail('Too many profile updates. Try again later.', 429);
     const body = await readJson(request);
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const wallet = typeof body?.walletAddress === 'string' ? body.walletAddress.trim() : '';
@@ -525,6 +1396,7 @@ export async function handlePortalData(request, env, url, user) {
 
   if (url.pathname === '/api/support' && request.method === 'POST') {
     if (admin || !user.investorId) return fail('Investor access required.', 403);
+    if (!await checkOpsRateLimit(env, `support:${user.id}`, 10, 900)) return fail('Too many support tickets submitted. Try again later.', 429);
     const body = await readJson(request);
     const subject = typeof body?.subject === 'string' ? body.subject.trim() : '';
     const message = typeof body?.message === 'string' ? body.message.trim() : '';
@@ -562,7 +1434,22 @@ export async function handlePortalData(request, env, url, user) {
     const min = parseUnits(String(body.minInvestmentUsdt), 6);
     const max = parseUnits(String(body.maxInvestmentUsdt), 6);
     const cap = parseUnits(String(body.tokenAllocationCap), 8);
-    if (!price || price <= 0n || min === null || max === null || max > 1_000_000_000_000_000n || cap === null || cap > 9_000_000_000_000_000_000n || min > max || !/^\d{4}-\d{2}-\d{2}$/.test(body.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(body.endDate)) return fail('Stage price, limits, cap, or dates are invalid.');
+    const isRealIsoDate = (value) => {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const [y, m, d] = value.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+    };
+    if (!price || price <= 0n || min === null || max === null || max > 1_000_000_000_000_000n || cap === null || cap > 9_000_000_000_000_000_000n || min > max || !isRealIsoDate(body.startDate) || !isRealIsoDate(body.endDate) || body.endDate < body.startDate) return fail('Stage price, limits, cap, or dates are invalid.');
+    if (body.status === 'Active') {
+      const stageSellers = STAGE_SELLER_DEFAULTS[body.id] || [];
+      if (stageSellers.length === 0) {
+        return json({ code: 'SELLER_POOLS_REQUIRED', error: 'Cannot activate this stage while its seller pools are blank.' }, 409);
+      }
+    }
+    const reservedRow = await env.DB.prepare("SELECT COALESCE(SUM(allocation_units), 0) AS total FROM investments WHERE sale_stage_id=? AND payment_status!='Rejected'").bind(body.id).first();
+    const reservedUnits = BigInt(reservedRow?.total ?? 0);
+    if (cap < reservedUnits) return fail(`Stage cap cannot be lowered below already reserved/verified allocations (${formatUnits(reservedUnits, 8)} SPX).`, 409);
     await env.DB.batch([env.DB.prepare(`INSERT INTO sale_stages (id,name,short_name,token_price,status,enabled,min_investment_usdt,
       max_investment_usdt,token_allocation_cap,start_date,end_date,description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET token_price=excluded.token_price,status=excluded.status,enabled=excluded.enabled,
@@ -579,36 +1466,60 @@ export async function handlePortalData(request, env, url, user) {
     if (!body || Object.hasOwn(body, 'realPaymentsEnabled')) return fail('Payment availability is controlled by the PAYMENTS_ENABLED Worker environment variable.');
     let treasury = await env.DB.prepare("SELECT value_json FROM portal_config WHERE key='treasury'").first();
     treasury = safeJson(treasury?.value_json, { networks: {} });
-    if (body.treasury) {
-      for (const network of Object.keys(body.treasury.networks || {})) {
+    if (body.treasury !== undefined) {
+      if (!body.treasury || typeof body.treasury !== 'object' || Array.isArray(body.treasury)) return fail('Treasury configuration is invalid.');
+      const incomingNetworks = body.treasury.networks;
+      if (incomingNetworks !== undefined && (!incomingNetworks || typeof incomingNetworks !== 'object' || Array.isArray(incomingNetworks))) {
+        return fail('Treasury networks configuration is invalid.');
+      }
+      for (const [network, config] of Object.entries(incomingNetworks || {})) {
         if (!NETWORKS.includes(network)) return fail('Unsupported treasury network.');
-        const config = body.treasury.networks[network];
+        if (!config || typeof config !== 'object' || Array.isArray(config)) return fail('Treasury address configuration is invalid.');
         if (typeof config.address !== 'string' || config.address.length > 128 || typeof config.contractAddress !== 'string' || config.contractAddress.length > 128) return fail('Treasury address configuration is invalid.');
         if ((config.address && !isValidWallet(network, config.address)) || (config.contractAddress && !isValidWallet(network, config.contractAddress))) return fail(`Treasury wallet or token contract is invalid for ${network}.`);
-        config.assetSymbol = 'USDT';
       }
-      const nextNetworks = { ...treasury.networks };
-      for (const [network, config] of Object.entries(body.treasury.networks || {})) {
-        nextNetworks[network] = {
-          ...(nextNetworks[network] || { network, assetSymbol: 'USDT', confirmationsRequired: EXPLORERS[network][1], explorerBaseUrl: EXPLORERS[network][0] }),
-          address: config.address,
-          contractAddress: config.contractAddress,
-          assetSymbol: 'USDT',
-        };
+      const touchesWalletsOrXpubs =
+        (incomingNetworks && Object.keys(incomingNetworks).length > 0) ||
+        ['btcWatchXpub', 'zecWatchXpub', 'evmWatchXpub', 'tronWatchXpub'].some((k) => body.treasury[k] !== undefined);
+      if (touchesWalletsOrXpubs) {
+        return json({
+          code: 'TREASURY_TIMELOCK_REQUIRED',
+          error: 'Direct treasury wallet, contract, and xpub edits are disabled. Submit a proposal via /api/admin/treasury/proposals (2 distinct approvers + 24-hour timelock required).',
+        }, 409);
       }
       treasury = {
         ...treasury,
         platformName: typeof body.treasury.platformName === 'string' ? body.treasury.platformName.slice(0,120) : treasury.platformName,
         supportEmail: typeof body.treasury.supportEmail === 'string' ? body.treasury.supportEmail.slice(0,254) : treasury.supportEmail,
-        networks: nextNetworks,
       };
     }
     await env.DB.batch([
       env.DB.prepare("UPDATE portal_config SET value_json=?,updated_at=?,updated_by=? WHERE key='treasury'")
         .bind(JSON.stringify(treasury), nowIso(), user.id),
-      auditStatement(env, user, 'Updated Treasury Configuration', 'treasury', 'Updated receiving wallet or public treasury details.'),
+      auditStatement(env, user, 'Updated Treasury Configuration', 'treasury', 'Updated public treasury metadata.'),
     ]);
     return json({ ok: true });
+  }
+
+  if (url.pathname === '/api/admin/ops/status' && request.method === 'GET') {
+    return json(await buildOpsStatusSnapshot(env));
+  }
+
+  if (url.pathname === '/api/admin/ops/kill-switch' && request.method === 'POST') {
+    const passkeyGate = await enforceOwnerPasskeyIfRequired(env, user);
+    if (!passkeyGate.ok) return passkeyGate.response;
+    const body = await readJson(request);
+    if (!body || typeof body.engaged !== 'boolean') return fail('Specify engaged (true or false).');
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 400) : '';
+    if (reason.length < 5) return fail('Provide a brief reason (at least 5 characters) for toggling the payment kill switch.');
+    const state = await setPaymentKillSwitch(env, user, { engaged: body.engaged, reason });
+    return json({ ok: true, paymentKillSwitch: state });
+  }
+
+  if (url.pathname === '/api/admin/ops/alerts/drain' && request.method === 'POST') {
+    if (!await checkOpsRateLimit(env, `ops-drain:${user.id}`, 10, 300)) return fail('Too many alert drain requests. Try again shortly.', 429);
+    const result = await drainAlertOutbox(env, { limit: 25 });
+    return json({ ok: true, ...result });
   }
 
   if (url.pathname.startsWith('/api/admin/')) return fail('Admin API route not found.', 404);

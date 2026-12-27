@@ -4,6 +4,9 @@
   "observability": {
     "enabled": true
   },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "main": "worker/main.js",
   "build": {
     "command": "npm run build:ci"
@@ -89,7 +92,6 @@
         {
           "binding": "DB",
           "database_name": "sphinx-ico-portal-staging",
-          "database_id": "7f8f3f0d-72c7-4152-b71b-219fbe4576d0",
           "migrations_dir": "migrations"
         }
       ],

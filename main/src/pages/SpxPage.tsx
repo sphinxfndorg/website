@@ -8,28 +8,34 @@ import {
 } from '../data/tokenomics';
 import { PageMeta } from '../components/PageMeta';
 import { SpxTermsModal } from '../components/SpxTermsModal';
+import { useLanguage } from '../context/LanguageContext';
+import { GENESIS_STATUS_I18N } from '../data/i18nContent';
+import { SPX_PAGE_I18N } from '../data/pagesEcoI18n';
+import { FUNDING_ROUNDS_I18N, GENESIS_EXTRA_I18N } from '../data/extraPageI18n';
 
 export function SpxPage() {
+  const { language, t } = useLanguage();
+  const copy = SPX_PAGE_I18N[language];
   const [termsOpen, setTermsOpen] = useState(false);
+
+  const utilities = copy.utilities.length > 0 ? copy.utilities : SPX_TOKENOMICS.utilities;
+  const vestingPolicies =
+    copy.vestingPolicies.length > 0 ? copy.vestingPolicies : SPX_TOKENOMICS.vestingPolicies;
 
   return (
     <>
-      <PageMeta
-        title="SPX Coin Tokenomics & Utility | Sphinx Protocol"
-        description="Authoritative SPX coin specifications: 5,000,000,000 maximum supply, 1,240,000,000 genesis allocation, vesting schedules, and network utility."
-      />
+      <PageMeta title={copy.metaTitle} description={copy.metaDescription} />
 
       <section className="py-16 lg:py-20 border-b border-[var(--border-subtle)] bg-protocol-grid">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
           <p className="font-mono text-xs uppercase tracking-widest text-[var(--accent-cyan)]">
-            Native Protocol Asset
+            {copy.eyebrow}
           </p>
           <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] max-w-3xl">
-            SPX Tokenomics &amp; Utility Specification
+            {copy.title}
           </h1>
           <p className="text-base sm:text-lg text-[var(--text-secondary)] max-w-3xl leading-relaxed">
-            SPX is the planned native utility coin of Sphinx Chain. No public token sale is
-            currently active, and native SPX coins are distributed only after Mainnet Genesis.
+            {copy.subtitle}
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <a
@@ -38,7 +44,7 @@ export function SpxPage() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950 hover:opacity-90 transition-opacity"
             >
-              <span>Join Whitelist</span>
+              <span>{t.nav.joinWhitelist}</span>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
             <button
@@ -46,7 +52,7 @@ export function SpxPage() {
               onClick={() => setTermsOpen(true)}
               className="px-4 py-2.5 text-sm font-medium rounded-md border border-[var(--border-strong)] text-[var(--text-primary)] hover:border-[var(--accent-cyan)] cursor-pointer"
             >
-              Read Full SPX Terms &amp; Disclosures
+              {copy.readTermsBtn}
             </button>
           </div>
         </div>
@@ -57,31 +63,39 @@ export function SpxPage() {
           {/* Core Parameters */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">Maximum Supply</p>
+              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">
+                {copy.maxSupplyLabel}
+              </p>
               <p className="font-mono text-xl font-bold text-[var(--text-primary)] tabular-nums">
                 {SPX_TOKENOMICS.maxSupplyFormatted}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">Genesis Supply</p>
+              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">
+                {copy.genesisSupplyLabel}
+              </p>
               <p className="font-mono text-xl font-bold text-[var(--accent-cyan)] tabular-nums">
                 {SPX_TOKENOMICS.genesisSupplyFormatted}
               </p>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                {SPX_TOKENOMICS.genesisPercentOfMax} of Max Supply
+                {SPX_TOKENOMICS.genesisPercentOfMax} {copy.ofMaxSupply}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">Post-Genesis Mining</p>
+              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">
+                {copy.postGenesisLabel}
+              </p>
               <p className="font-mono text-xl font-bold text-[var(--text-primary)] tabular-nums">
                 {SPX_TOKENOMICS.postGenesisMiningFormatted}
               </p>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                {SPX_TOKENOMICS.postGenesisPercentOfMax} over 10+ years
+                {SPX_TOKENOMICS.postGenesisPercentOfMax} {copy.over10Years}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">Base Unit</p>
+              <p className="font-mono text-xs text-[var(--text-muted)] mb-1">
+                {copy.baseUnitLabel}
+              </p>
               <p className="font-mono text-base font-semibold text-[var(--text-primary)]">
                 {SPX_TOKENOMICS.baseConversion}
               </p>
@@ -94,14 +108,12 @@ export function SpxPage() {
             <div className="px-6 py-5 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-xl font-semibold text-[var(--text-primary)]">
-                  Complete Genesis Supply Allocation
+                  {copy.tableTitle}
                 </h2>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Authoritative breakdown of all 1,240,000,000 SPX mined at Mainnet Genesis.
-                </p>
+                <p className="text-xs text-[var(--text-muted)] mt-1">{copy.tableSubtitle}</p>
               </div>
               <span className="font-mono text-xs text-[var(--accent-cyan)] tabular-nums">
-                Total: 1,240,000,000 SPX (100% Genesis)
+                {copy.tableTotal}
               </span>
             </div>
 
@@ -109,19 +121,22 @@ export function SpxPage() {
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[var(--border-subtle)] font-mono text-xs text-[var(--text-muted)]">
-                    <th className="py-3.5 px-5 font-medium">Category</th>
-                    <th className="py-3.5 px-5 font-medium text-right">SPX Amount</th>
-                    <th className="py-3.5 px-5 font-medium text-right">% Genesis</th>
-                    <th className="py-3.5 px-5 font-medium text-right">% Max</th>
-                    <th className="py-3.5 px-5 font-medium">Allocation Status</th>
-                    <th className="py-3.5 px-5 font-medium">Notes</th>
+                    <th className="py-3.5 px-5 font-medium">{copy.cols.category}</th>
+                    <th className="py-3.5 px-5 font-medium text-right">{copy.cols.amount}</th>
+                    <th className="py-3.5 px-5 font-medium text-right">{copy.cols.pctGenesis}</th>
+                    <th className="py-3.5 px-5 font-medium text-right">{copy.cols.pctMax}</th>
+                    <th className="py-3.5 px-5 font-medium">{copy.cols.status}</th>
+                    <th className="py-3.5 px-5 font-medium">{copy.cols.notes}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {GENESIS_ALLOCATIONS.map((row) => (
+                  {GENESIS_ALLOCATIONS.map((row) => {
+                    const gMap = GENESIS_STATUS_I18N[language];
+                    const eMap = GENESIS_EXTRA_I18N[language];
+                    return (
                     <tr key={row.category} className="hover:bg-[var(--bg-elevated)]/40">
                       <td className="py-3.5 px-5 font-medium text-[var(--text-primary)] whitespace-nowrap">
-                        {row.category}
+                        {gMap[row.category] || eMap[row.category] || row.category}
                       </td>
                       <td className="py-3.5 px-5 text-right font-mono tabular-nums text-[var(--text-primary)] whitespace-nowrap">
                         {row.spxFormatted}
@@ -133,18 +148,19 @@ export function SpxPage() {
                         {row.percentOfMax}
                       </td>
                       <td className="py-3.5 px-5 text-xs text-[var(--text-secondary)]">
-                        {row.allocationStatus}
+                        {gMap[row.allocationStatus] || eMap[row.allocationStatus] || row.allocationStatus}
                       </td>
                       <td className="py-3.5 px-5 text-xs text-[var(--text-muted)]">
-                        {row.notes}
+                        {eMap[row.notes] || row.notes}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
             <div className="px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-xs text-[var(--text-secondary)]">
-              {SPX_TOKENOMICS.postGenesisEmissionSummary}
+              {copy.emissionSummary}
             </div>
           </div>
 
@@ -152,11 +168,10 @@ export function SpxPage() {
           <div className="space-y-6">
             <div>
               <h2 className="text-2xl font-semibold text-[var(--text-primary)] mb-2">
-                Planned Pre-Mainnet Allocation Rounds
+                {copy.roundsHeading}
               </h2>
               <p className="text-sm text-[var(--text-secondary)] max-w-3xl">
-                Documented funding rounds aligned with protocol milestones. No public token sale is
-                active today; inquiries for institutional or early rounds are handled solely via{' '}
+                {copy.roundsIntro}{' '}
                 <a href="mailto:hi@sphinxfnd.org" className="text-[var(--accent-cyan)] underline">
                   hi@sphinxfnd.org
                 </a>
@@ -165,62 +180,90 @@ export function SpxPage() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {PLANNED_FUNDING_ROUNDS.map((round) => (
+              {PLANNED_FUNDING_ROUNDS.map((round) => {
+                const locRound = FUNDING_ROUNDS_I18N[language][round.id];
+                return (
                 <div
                   key={round.id}
                   className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4"
                 >
                   <div>
                     <p className="font-mono text-xs text-[var(--accent-gold)] mb-1">
-                      {round.status}
+                      {locRound?.status || round.status}
                     </p>
                     <h3 className="text-xl font-semibold text-[var(--text-primary)]">
-                      {round.name}
+                      {locRound?.name || round.name}
                     </h3>
                   </div>
 
                   <dl className="space-y-2.5 text-xs border-t border-[var(--border-subtle)] pt-4">
                     <div>
-                      <dt className="font-mono text-[var(--text-muted)]">Allocation</dt>
+                      <dt className="font-mono text-[var(--text-muted)]">
+                        {copy.roundLabels.allocation}
+                      </dt>
                       <dd className="text-[var(--text-primary)] font-medium mt-0.5">
-                        {round.allocationSpx}
+                        {locRound?.allocationSpx || round.allocationSpx}
                       </dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[var(--text-muted)]">Price / Reference</dt>
-                      <dd className="text-[var(--text-secondary)] mt-0.5">{round.pricePerSpx}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[var(--text-muted)]">Minimum</dt>
+                      <dt className="font-mono text-[var(--text-muted)]">
+                        {copy.roundLabels.price}
+                      </dt>
                       <dd className="text-[var(--text-secondary)] mt-0.5">
-                        {round.minimumParticipation}
+                        {locRound?.pricePerSpx || round.pricePerSpx}
                       </dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[var(--text-muted)]">Vesting Schedule</dt>
-                      <dd className="text-[var(--text-secondary)] mt-0.5">{round.vestingTerms}</dd>
+                      <dt className="font-mono text-[var(--text-muted)]">
+                        {copy.roundLabels.minimum}
+                      </dt>
+                      <dd className="text-[var(--text-secondary)] mt-0.5">
+                        {locRound?.minimumParticipation || round.minimumParticipation}
+                      </dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[var(--text-muted)]">Source Breakdown</dt>
-                      <dd className="text-[var(--text-muted)] mt-0.5">{round.sourceBreakdown}</dd>
+                      <dt className="font-mono text-[var(--text-muted)]">
+                        {copy.roundLabels.vesting}
+                      </dt>
+                      <dd className="text-[var(--text-secondary)] mt-0.5">
+                        {locRound?.vestingTerms || round.vestingTerms}
+                      </dd>
                     </div>
                     <div>
-                      <dt className="font-mono text-[var(--text-muted)]">Use of Funds</dt>
-                      <dd className="text-[var(--text-muted)] mt-0.5">{round.useOfFunds}</dd>
+                      <dt className="font-mono text-[var(--text-muted)]">
+                        {copy.roundLabels.source}
+                      </dt>
+                      <dd className="text-[var(--text-muted)] mt-0.5">
+                        {locRound?.sourceBreakdown || round.sourceBreakdown}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[var(--text-muted)]">
+                        {copy.roundLabels.useOfFunds}
+                      </dt>
+                      <dd className="text-[var(--text-muted)] mt-0.5">
+                        {locRound?.useOfFunds || round.useOfFunds}
+                      </dd>
                     </div>
                   </dl>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           {/* Utility & Vesting */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
-              <h2 className="text-xl font-semibold text-[var(--text-primary)]">Network Utility</h2>
+              <h2 className="text-xl font-semibold text-[var(--text-primary)]">
+                {copy.utilityHeading}
+              </h2>
               <ul className="space-y-3">
-                {SPX_TOKENOMICS.utilities.map((u) => (
-                  <li key={u.title} className="border-b border-[var(--border-subtle)] pb-3 last:border-none last:pb-0">
+                {utilities.map((u) => (
+                  <li
+                    key={u.title}
+                    className="border-b border-[var(--border-subtle)] pb-3 last:border-none last:pb-0"
+                  >
                     <p className="text-sm font-semibold text-[var(--text-primary)]">{u.title}</p>
                     <p className="text-xs text-[var(--text-secondary)] mt-1">{u.description}</p>
                   </li>
@@ -230,10 +273,10 @@ export function SpxPage() {
 
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
               <h2 className="text-xl font-semibold text-[var(--text-primary)]">
-                Vesting &amp; Release Rules
+                {copy.vestingHeading}
               </h2>
               <ul className="space-y-3 text-sm text-[var(--text-secondary)]">
-                {SPX_TOKENOMICS.vestingPolicies.map((policy) => (
+                {vestingPolicies.map((policy) => (
                   <li key={policy} className="flex items-start gap-2.5">
                     <span className="text-[var(--accent-cyan)] mt-0.5" aria-hidden="true">·</span>
                     <span>{policy}</span>
@@ -245,7 +288,7 @@ export function SpxPage() {
         </div>
       </section>
 
-      <SpxTermsModal open={termsOpen} contextTitle="SPX Economics" onClose={() => setTermsOpen(false)} />
+      <SpxTermsModal open={termsOpen} contextTitle={copy.modalContext} onClose={() => setTermsOpen(false)} />
     </>
   );
 }

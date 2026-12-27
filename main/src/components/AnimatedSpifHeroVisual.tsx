@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
+import { useLanguage } from '../context/LanguageContext';
+import { COMPONENT_UI_I18N } from '../data/extraPageI18n';
 
 const SAMPLE_PAIRS = [
   {
@@ -17,6 +19,7 @@ const SAMPLE_PAIRS = [
 ];
 
 export function AnimatedSpifHeroVisual() {
+  const { language, t } = useLanguage();
   const prefersReducedMotion = useReducedMotion();
   const [sampleIndex, setSampleIndex] = useState(0);
 
@@ -31,17 +34,19 @@ export function AnimatedSpifHeroVisual() {
   const current = SAMPLE_PAIRS[sampleIndex];
 
   return (
-    <div className="relative max-w-lg lg:ml-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-md p-5 sm:p-6 space-y-3.5 shadow-lg shadow-black/15">
-      <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-        <span className="font-mono uppercase tracking-wider">SPIF Format Specification Demo</span>
-        <div className="flex items-center gap-1.5">
+    <div className="relative w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-5 shadow-lg shadow-black/15">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-[var(--text-muted)]">
+        <span className="font-mono font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+          {t.hero.spifDemoLabel}
+        </span>
+        <div className="flex items-center gap-2">
           {SAMPLE_PAIRS.map((_, i) => (
             <button
               key={i}
               type="button"
               onClick={() => setSampleIndex(i)}
-              aria-label={`Show sample SPIF keypair ${i + 1}`}
-              className={`px-2 py-0.5 font-mono text-[11px] rounded border transition-colors cursor-pointer ${
+              aria-label={`${COMPONENT_UI_I18N[language].sampleKeypairAria} ${i + 1}`}
+              className={`px-3 py-1.5 font-mono text-xs sm:text-sm font-semibold rounded-md border transition-colors cursor-pointer ${
                 sampleIndex === i
                   ? 'border-[var(--accent-cyan)] text-[var(--accent-cyan)] bg-[var(--bg-elevated)]'
                   : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -53,20 +58,20 @@ export function AnimatedSpifHeroVisual() {
         </div>
       </div>
 
-      <div className="space-y-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/90 p-3.5">
+      <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/92 p-5 sm:p-6">
         <div>
-          <span className="block font-mono text-[11px] text-[var(--text-muted)] mb-0.5">
-            SPHINCS+ Public Key (Sample Input)
+          <span className="block font-mono text-xs sm:text-sm font-medium text-[var(--text-muted)] mb-2">
+            {t.hero.spifInputLabel}
           </span>
-          <p className="font-mono text-xs text-[var(--text-secondary)] break-all">
+          <p className="font-mono text-sm sm:text-base text-[var(--text-secondary)] break-all leading-relaxed tracking-[0.02em]">
             {current.pubKey}
           </p>
         </div>
-        <div className="border-t border-[var(--border-subtle)] pt-2.5">
-          <span className="block font-mono text-[11px] text-[var(--accent-cyan)] mb-0.5">
-            SpxHash → SPIF Identity Address (32-Byte Grouped Hex)
+        <div className="border-t border-[var(--border-subtle)] pt-4">
+          <span className="block font-mono text-xs sm:text-sm font-medium text-[var(--accent-cyan)] mb-2">
+            {t.hero.spifOutputLabel}
           </span>
-          <p className="font-mono text-xs text-[var(--text-primary)] break-words leading-relaxed">
+          <p className="font-mono text-base sm:text-lg lg:text-[1.15rem] font-semibold text-[var(--text-primary)] break-words leading-relaxed tracking-[0.04em]">
             {current.spif}
           </p>
         </div>

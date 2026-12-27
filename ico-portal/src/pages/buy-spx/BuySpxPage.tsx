@@ -3,7 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { StatusBadge } from '../../components/badges/StatusBadge';
 import { CopyButton } from '../../components/common/CopyButton';
@@ -38,7 +38,12 @@ export function BuySpxPage() {
   const logout = useSpxStore((s) => s.logout);
 
   const activeInvestor = investors.find((i) => i.id === session.activeInvestorId) ?? investors[0];
-  const enabledNetworks = NETWORK_OPTIONS.filter((network) => treasuryConfig.networks[network]?.address && treasuryConfig.networks[network]?.contractAddress);
+  const isNetworkConfigured = (network: BlockchainNetwork) => {
+    const info = treasuryConfig.networks[network];
+    if (info?.configured === false) return false;
+    return Boolean(info?.address?.trim() && info?.contractAddress?.trim());
+  };
+  const enabledNetworks = NETWORK_OPTIONS.filter(isNetworkConfigured);
 
   const firstActiveStage = stages.find((s) => s.enabled && s.status === 'Active')?.id ?? 'angel';
   const linkedStage = searchParams.get('stage');
@@ -55,6 +60,13 @@ export function BuySpxPage() {
 
   const [submitError, setSubmitError] = useState('');
   const [submittedRecordId, setSubmittedRecordId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (realPaymentsEnabled && enabledNetworks.length > 0 && !enabledNetworks.includes(selectedNetwork)) {
+      setSelectedNetwork(enabledNetworks[0]);
+    }
+  }, [realPaymentsEnabled, enabledNetworks, selectedNetwork]);
 
   const selectedStage = stages.find((s) => s.id === selectedStageId) ?? stages[0];
   const linkedInvestorId = searchParams.get('investorId');
@@ -90,9 +102,18 @@ export function BuySpxPage() {
     ? calculateSpxAllocation(usdtInput, selectedStage.tokenPrice)
     : '0';
 
+  const todayUtc = new Date().toISOString().slice(0, 10);
   const validationError = useMemo(() => {
     if (!selectedStage.enabled || selectedStage.status !== 'Active') {
       return `${selectedStage.name} is currently ${selectedStage.status}. Please select an active stage.`;
+    }
+    if (
+      !selectedStage.startDate ||
+      !selectedStage.endDate ||
+      todayUtc < selectedStage.startDate ||
+      todayUtc > selectedStage.endDate
+    ) {
+      return `${selectedStage.name} is outside its active period (${selectedStage.startDate || 'unset'} to ${selectedStage.endDate || 'unset'} UTC).`;
     }
     if (!isAmountValidFormat) {
       return 'Enter a valid positive USDT amount (up to 6 decimals).';
@@ -111,6 +132,7 @@ export function BuySpxPage() {
 
   const draftInvestmentId = 'Pending server reference';
   const networkTreasury = treasuryConfig.networks[selectedNetwork];
+  const isSelectedNetworkConfigured = isNetworkConfigured(selectedNetwork);
 
   const handleConfirmCalculator = () => {
     if (validationError) return;
@@ -121,9 +143,14 @@ export function BuySpxPage() {
 
   const handleSubmitPayment = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitError('');
     if (validationError) {
       setSubmitError(validationError);
+      return;
+    }
+    if (!isSelectedNetworkConfigured) {
+      setSubmitError('Not yet available: no treasury address is configured for this network.');
       return;
     }
     if (!senderWallet.trim()) {
@@ -135,22 +162,27 @@ export function BuySpxPage() {
       return;
     }
 
-    const res = await submitInvestment({
-      stageId: selectedStage.id,
-      usdtAmount: usdtInput.trim(),
-      senderWallet,
-      txHash,
-      network: selectedNetwork,
-      asset: 'USDT',
-    });
+    setSubmitting(true);
+    try {
+      const res = await submitInvestment({
+        stageId: selectedStage.id,
+        usdtAmount: usdtInput.trim(),
+        senderWallet: senderWallet.trim(),
+        txHash: txHash.trim(),
+        network: selectedNetwork,
+        asset: 'USDT',
+      });
 
-    if (!res.ok) {
-      setSubmitError(res.error ?? 'Failed to record payment.');
-      return;
+      if (!res.ok) {
+        setSubmitError(res.error ?? 'Failed to record payment.');
+        return;
+      }
+
+      setSubmittedRecordId(res.investmentId ?? draftInvestmentId);
+      setTxHash('');
+    } finally {
+      setSubmitting(false);
     }
-
-    setSubmittedRecordId(res.investmentId ?? draftInvestmentId);
-    setTxHash('');
   };
 
   if (linkedInvestorId && linkedInvestorId !== session.activeInvestorId) {
@@ -175,7 +207,7 @@ export function BuySpxPage() {
             Select an active sale stage, calculate the allocation, send USDT directly to the configured treasury address, then submit the transaction for manual review.
           </p>
         </div>
-        <span className="text-xs font-mono text-slate-400">Accepted Currency: USDT</span>
+        <span className="text-xs font-mono text-slate-400">Accepted Currency: USDT (BTC / ETH / ZEC: Not yet available)</span>
       </div>
 
       {/* Confirmation Banner */}
@@ -213,7 +245,11 @@ export function BuySpxPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {stages.map((stage) => {
             const isSelected = stage.id === selectedStageId;
-            const isAvailable = stage.enabled && stage.status === 'Active';
+            const inWindow =
+              Boolean(stage.startDate && stage.endDate) &&
+              todayUtc >= stage.startDate &&
+              todayUtc <= stage.endDate;
+            const isAvailable = stage.enabled && stage.status === 'Active' && inWindow;
             const remainingSpx = stageAvailability[stage.id].remaining;
 
             return (
@@ -423,16 +459,24 @@ export function BuySpxPage() {
             <div className="space-y-1">
               <div className="text-slate-400">Official USDT Receiving Wallet Address</div>
               <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                <code className="font-mono text-slate-200 truncate">{networkTreasury.address}</code>
-                <CopyButton value={networkTreasury.address} label="Copy Wallet" compact />
+                <code className={`font-mono truncate ${networkTreasury?.address?.trim() ? 'text-slate-200' : 'text-amber-300'}`}>
+                  {networkTreasury?.address?.trim() || 'Not yet available'}
+                </code>
+                {networkTreasury?.address?.trim() ? (
+                  <CopyButton value={networkTreasury.address} label="Copy Wallet" compact />
+                ) : null}
               </div>
             </div>
 
             <div className="space-y-1">
-              <div className="text-slate-400">USDT Token Contract (Placeholder)</div>
+              <div className="text-slate-400">USDT Token Contract</div>
               <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                <code className="font-mono text-slate-300 truncate">{networkTreasury.contractAddress}</code>
-                <CopyButton value={networkTreasury.contractAddress} compact />
+                <code className={`font-mono truncate ${networkTreasury?.contractAddress?.trim() ? 'text-slate-300' : 'text-amber-300'}`}>
+                  {networkTreasury?.contractAddress?.trim() || 'Not yet available'}
+                </code>
+                {networkTreasury?.contractAddress?.trim() ? (
+                  <CopyButton value={networkTreasury.contractAddress} compact />
+                ) : null}
               </div>
             </div>
           </div>
@@ -440,7 +484,9 @@ export function BuySpxPage() {
           <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <span>
-              Send only USDT over <strong>{selectedNetwork}</strong> and verify the receiving address and contract first. The portal never holds keys or distributes tokens.
+              {isSelectedNetworkConfigured
+                ? <>Send only USDT over <strong>{selectedNetwork}</strong> and verify the receiving address and contract first. The portal never holds keys or distributes tokens.</>
+                : <>Treasury address for <strong>{selectedNetwork}</strong> is <strong>Not yet available</strong>. Do not send funds. Quotes and orders are rejected until a real treasury is configured.</>}
             </span>
           </div>
         </div>
@@ -468,9 +514,9 @@ export function BuySpxPage() {
                 onChange={(e) => setSelectedNetwork(e.target.value as BlockchainNetwork)}
                 className="w-full px-3 py-2 text-xs rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-blue-500"
               >
-                {(realPaymentsEnabled ? enabledNetworks : NETWORK_OPTIONS).map((net) => (
+                {NETWORK_OPTIONS.map((net) => (
                   <option key={net} value={net}>
-                    {net}
+                    {net}{isNetworkConfigured(net) ? '' : ' — Not yet available'}
                   </option>
                 ))}
               </select>
@@ -537,10 +583,10 @@ export function BuySpxPage() {
             </span>
             <button
               type="submit"
-              disabled={!realPaymentsEnabled || Boolean(validationError) || activeInvestor?.spifStatus !== 'verified'}
+              disabled={submitting || !realPaymentsEnabled || !isSelectedNetworkConfigured || Boolean(validationError) || activeInvestor?.spifStatus !== 'verified'}
               className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-medium transition-colors whitespace-nowrap"
             >
-              Submit Payment
+              {submitting ? 'Submitting…' : isSelectedNetworkConfigured ? 'Submit Payment' : 'Not yet available'}
             </button>
           </div>
         </form>

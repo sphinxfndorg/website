@@ -1,11 +1,14 @@
 import { parseArticleMarkdown } from '../services/blogService';
 import { blogHtmlHasMarkup, sanitizeBlogHtml } from '../../../shared/blog-html-sanitizer.js';
+import { useLanguage } from '../context/LanguageContext';
+import { COMPONENT_UI_I18N } from '../data/extraPageI18n';
 
 interface ArticleMarkdownRendererProps {
   content: string;
 }
 
 export function ArticleMarkdownRenderer({ content }: ArticleMarkdownRendererProps) {
+  const { language } = useLanguage();
   const safeHtml = sanitizeBlogHtml(content);
   if (blogHtmlHasMarkup(safeHtml)) {
     return <div className="blog-safe-content" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
@@ -15,7 +18,7 @@ export function ArticleMarkdownRenderer({ content }: ArticleMarkdownRendererProp
   if (blocks.length === 0) {
     return (
       <p className="text-sm text-[var(--text-muted)] italic">
-        Article body preview will appear here as you write.
+        {COMPONENT_UI_I18N[language].emptyArticlePreview}
       </p>
     );
   }

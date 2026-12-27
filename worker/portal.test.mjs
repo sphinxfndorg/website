@@ -5,6 +5,17 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './main.js';
 import { sha256, totpCode } from './admin-mfa.js';
+import { setStageSellersForTests } from './portal-data.js';
+import {
+  deriveDepositAddressForNetwork,
+  normalizeWatchOnlyXpub,
+  resolveExpectedTokenContractForNetwork,
+  setWorkerDepositVerifierForTests,
+  setWorkerPriceFeedForTests,
+  validateHttpsEndpoint,
+} from './ico-checkout.js';
+import { HDKey } from '@scure/bip32';
+import { mnemonicToSeedSync } from '@scure/bip39';
 
 const ADMIN_EMAIL = 'admin@example.test';
 let migration;
@@ -12,10 +23,14 @@ let spifMigration;
 let blogMigration;
 let mfaMigration;
 let firebaseAuthMigration;
+let checkoutGovMigration;
+let investorMfaMigration;
+let opsAlertsMigration;
 let firebasePrivateKey;
 let firebaseJwk;
 let firebaseAccountOverride = null;
 let bootstrappedAdminSecret = '';
+const investorAuthCreds = new Map();
 const nativeFetch = globalThis.fetch;
 
 before(async () => {
@@ -24,6 +39,9 @@ before(async () => {
   blogMigration = readFileSync(new URL('../migrations/0003_blog_d1.sql', import.meta.url), 'utf8');
   mfaMigration = readFileSync(new URL('../migrations/0004_admin_totp.sql', import.meta.url), 'utf8');
   firebaseAuthMigration = readFileSync(new URL('../migrations/0005_firebase_portal_auth.sql', import.meta.url), 'utf8');
+  checkoutGovMigration = readFileSync(new URL('../migrations/0006_worker_checkout_governance.sql', import.meta.url), 'utf8');
+  investorMfaMigration = readFileSync(new URL('../migrations/0007_investor_mfa_and_peppered_codes.sql', import.meta.url), 'utf8');
+  opsAlertsMigration = readFileSync(new URL('../migrations/0008_ops_alerts_and_kill_switch.sql', import.meta.url), 'utf8');
   const firebasePair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
   firebasePrivateKey = firebasePair.privateKey;
   firebaseJwk = { ...await crypto.subtle.exportKey('jwk', firebasePair.publicKey), kid: 'test-firebase-key', alg: 'RS256', use: 'sig' };
@@ -49,6 +67,9 @@ function makeDb() {
   sqlite.exec(blogMigration);
   sqlite.exec(mfaMigration);
   sqlite.exec(firebaseAuthMigration);
+  sqlite.exec(checkoutGovMigration);
+  sqlite.exec(investorMfaMigration);
+  sqlite.exec(opsAlertsMigration);
   const wrap = (sql, args = []) => ({
     first: async () => sqlite.prepare(sql).get(...args),
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
@@ -92,9 +113,12 @@ beforeEach(() => {
   env = { DB: db, BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', SPIF_SITE_DOMAIN: 'spx.sphinxfnd.org', PORTAL_ORIGIN: 'https://spx.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'adm.sphinxfnd.org' };
   env.FIREBASE_PROJECT_ID = 'sphinx-fnd';
   env.FIREBASE_WEB_API_KEY = 'test-firebase-web-api-key';
+  env.AUTH_PEPPER = 'test-worker-secret-pepper-value-at-least-32-bytes-long!!';
+  env.AUTH_PEPPER_VERSION = '1';
   env.BLOG_REQUIRE_MFA = 'false';
   env.BLOG_ADMIN_EMAIL = 'blog-admin@example.test';
   firebaseAccountOverride = null;
+  investorAuthCreds.clear();
 });
 
 async function firebaseJwt({ uid = 'firebase-admin-uid', email = 'blog-admin@example.test', emailVerified = true, iss = 'https://securetoken.google.com/sphinx-fnd', aud = 'sphinx-fnd', exp, authTime, iat, provider = 'google.com', secondFactor, mutateSignature = false } = {}) {
@@ -171,9 +195,10 @@ async function bootstrapAdmin() {
 }
 
 async function login(email, _unusedPassword, ip = '192.0.2.10') {
-  const authorization = await portalAuthorization(email, { provider: email.toLowerCase() === ADMIN_EMAIL ? 'google.com' : 'password' });
+  const lower = email.toLowerCase();
+  const authorization = await portalAuthorization(email, { provider: 'google.com' });
   const result = await call('/api/auth/session', { method: 'POST', authorization, ip, body: {} });
-  if (result.response.status === 202 && result.value?.mfaRequired) {
+  if (result.response.status === 202 && result.value?.mfaRequired && !result.value?.passphraseRequired) {
     const challenge = result.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1];
     const credential = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=(SELECT id FROM users WHERE email=?)").get(email);
     const nextCounter = Math.max(Math.floor(Date.now() / 30_000), credential.last_counter + 1);
@@ -183,6 +208,45 @@ async function login(email, _unusedPassword, ip = '192.0.2.10') {
     const session = setCookie.match(/admin_mfa_session=([^;,]+)/)?.[1];
     const csrf = setCookie.match(/admin_mfa_csrf=([^;,]+)/)?.[1];
     return { ...verified, cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}` };
+  }
+  if (result.response.status === 403 && result.value?.code === 'INVESTOR_ENROLLMENT_REQUIRED') {
+    const s1 = await call('/api/auth/investor/register/start', { method: 'POST', authorization, ip, body: {} });
+    assert.equal(s1.response.status, 200, JSON.stringify(s1.value));
+    const flowCookie = s1.response.headers.get('set-cookie')?.match(/inv_auth_flow=([^;,]+)/)?.[1];
+    const passphrase = s1.value.passphrase;
+    const s2 = await call('/api/auth/investor/register/passphrase/verify', {
+      method: 'POST', ip, cookie: `inv_auth_flow=${flowCookie}`, body: { passphrase, downloaded: true },
+    });
+    assert.equal(s2.response.status, 200, JSON.stringify(s2.value));
+    const secret = s2.value.secret;
+    const s3 = await call('/api/auth/investor/register/totp/verify', {
+      method: 'POST', ip, cookie: `inv_auth_flow=${flowCookie}`, body: { code: await totpCode(secret) },
+    });
+    assert.equal(s3.response.status, 200, JSON.stringify(s3.value));
+    const s4 = await call('/api/auth/investor/register/complete', {
+      method: 'POST', ip, cookie: `inv_auth_flow=${flowCookie}`, body: { downloaded: true, confirmed: true },
+    });
+    assert.equal(s4.response.status, 201, JSON.stringify(s4.value));
+    investorAuthCreds.set(lower, { passphrase, secret, recoveryCodes: s3.value.recoveryCodes });
+    const sessionCookie = s4.response.headers.get('set-cookie')?.match(/spx_session=([^;,]+)/)?.[1];
+    return { ...s4, cookie: `spx_session=${sessionCookie}` };
+  }
+  if (result.response.status === 202 && result.value?.passphraseRequired) {
+    const saved = investorAuthCreds.get(lower);
+    assert.ok(saved, `Missing cached test credentials for enrolled investor ${email}`);
+    const flowCookie = result.response.headers.get('set-cookie')?.match(/inv_auth_flow=([^;,]+)/)?.[1];
+    const s2 = await call('/api/auth/investor/login/passphrase', {
+      method: 'POST', ip, cookie: `inv_auth_flow=${flowCookie}`, body: { passphrase: saved.passphrase },
+    });
+    assert.equal(s2.response.status, 200, JSON.stringify(s2.value));
+    const credRow = db.raw.prepare('SELECT last_totp_counter FROM investor_auth_credentials WHERE user_id=(SELECT id FROM users WHERE email=? COLLATE NOCASE)').get(email);
+    const nextCounter = Math.max(Math.floor(Date.now() / 30_000), (credRow?.last_totp_counter || 0) + 1);
+    const s3 = await call('/api/auth/investor/login/mfa', {
+      method: 'POST', ip, cookie: `inv_auth_flow=${flowCookie}`, body: { code: await totpCode(saved.secret, nextCounter * 30_000), mode: 'totp' },
+    });
+    assert.equal(s3.response.status, 200, JSON.stringify(s3.value));
+    const sessionCookie = s3.response.headers.get('set-cookie')?.match(/spx_session=([^;,]+)/)?.[1];
+    return { ...s3, cookie: `spx_session=${sessionCookie}` };
   }
   return { ...result, cookie: result.response.headers.get('set-cookie')?.split(';')[0] };
 }
@@ -532,7 +596,7 @@ test('admin data routes require TOTP sessions and retain role checks', async () 
   assert.equal(withMfa.response.status, 200);
   const invite = await createInvite(admin.cookie, 'Role Check Investor', 'role-check@example.test');
   const accepted = await acceptInvite(invite.inviteUrl);
-  assert.equal(accepted.response.status, 200);
+  assert.equal(accepted.response.status, 201);
   const investor = await login('role-check@example.test', '');
   const investorAdminRequest = await call('/api/admin/config', { cookie: investor.cookie });
   assert.equal(investorAdminRequest.response.status, 403);
@@ -570,21 +634,26 @@ test('D1 invitation allowlist binds the first verified Firebase UID and rejects 
   const admin = await login(ADMIN_EMAIL, '');
   const invite = await createInvite(admin.cookie, 'Bound Investor', 'bound@example.test');
   const uid = portalUid('bound@example.test');
-  const first = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('bound@example.test'), body: {} });
-  assert.equal(first.response.status, 200);
+  // Password provider tokens are strictly rejected on spx.sphinxfnd.org
+  const pwRejected = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('bound@example.test', { provider: 'password' }), body: {} });
+  assert.equal(pwRejected.response.status, 401);
+  // First Google sign-in + full 4-step registration binds the verified Firebase UID and issues hardened session cookie
+  const first = await login('bound@example.test');
+  assert.equal(first.response.status, 201);
   const sessionCookie = first.response.headers.get('set-cookie') || '';
   assert.match(sessionCookie, /HttpOnly/);
   assert.match(sessionCookie, /Secure/);
   assert.match(sessionCookie, /SameSite=Strict/);
   assert.match(sessionCookie, /Max-Age=1800/);
   assert.equal(db.raw.prepare('SELECT firebase_uid FROM users WHERE email=?').get('bound@example.test').firebase_uid, uid);
-  const mismatch = await call('/api/auth/session', { method: 'POST', authorization: await firebaseJwt({ uid: 'attacker-firebase-uid', email: 'bound@example.test', provider: 'password' }), body: {} });
+  const mismatch = await call('/api/auth/session', { method: 'POST', authorization: await firebaseJwt({ uid: 'attacker-firebase-uid', email: 'bound@example.test', provider: 'google.com' }), body: {} });
   assert.equal(mismatch.response.status, 403);
-  const uninvited = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('not-invited@example.test'), body: {} });
+  const uninvited = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('not-invited@example.test', { provider: 'google.com' }), body: {} });
   assert.equal(uninvited.response.status, 403);
   await createInvite(admin.cookie, 'Google Investor', 'google-investor@example.test');
   const googleInvestor = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('google-investor@example.test', { provider: 'google.com' }), body: {} });
-  assert.equal(googleInvestor.response.status, 200);
+  assert.equal(googleInvestor.response.status, 403);
+  assert.equal(googleInvestor.value.code, 'INVESTOR_ENROLLMENT_REQUIRED');
   const disabledUserId = db.raw.prepare('SELECT id FROM users WHERE email=?').get('google-investor@example.test').id;
   db.raw.prepare('UPDATE users SET disabled=1,status=\'disabled\' WHERE id=?').run(disabledUserId);
   const disabledD1 = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization('google-investor@example.test', { provider: 'google.com' }), body: {} });
@@ -630,7 +699,7 @@ test('investor cannot call an administrator endpoint', async () => {
   await bootstrapAdmin();
   const admin = await login(ADMIN_EMAIL, '');
   const invite = await createInvite(admin.cookie, 'Investor One', 'one@example.test');
-  assert.equal((await acceptInvite(invite.inviteUrl)).response.status, 200);
+  assert.equal((await acceptInvite(invite.inviteUrl)).response.status, 201);
   const investor = await login('one@example.test', '');
   const result = await call('/api/admin/config', { method: 'PUT', cookie: investor.cookie, body: { realPaymentsEnabled: false } });
   assert.equal(result.response.status, 403);
@@ -695,12 +764,15 @@ test('SPIF challenge uses only the site domain assigned to the Worker environmen
   env.APP_ENV = 'staging';
   env.SPIF_SITE_DOMAIN = 'spx-staging.sphinxfnd.org';
   env.PORTAL_ORIGIN = 'https://spx-staging.sphinxfnd.org';
+  env.PORTAL_ADMIN_DOMAIN = 'adm-staging.sphinxfnd.org';
   const staging = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address }, host: 'spx-staging.sphinxfnd.org' });
   assert.equal(staging.response.status, 201, JSON.stringify(staging.value));
   assert.match(staging.value.challenge, /\nsite=spx-staging\.sphinxfnd\.org\n/);
 
   env.APP_ENV = 'production';
   env.SPIF_SITE_DOMAIN = 'spx-staging.sphinxfnd.org';
+  env.PORTAL_ORIGIN = 'https://spx.sphinxfnd.org';
+  env.PORTAL_ADMIN_DOMAIN = 'adm.sphinxfnd.org';
   const invalidConfig = await call('/api/investor/spif/challenge', { method: 'POST', cookie: investor.cookie, body: { address }, host: 'spx.sphinxfnd.org' });
   assert.equal(invalidConfig.response.status, 503);
   assert.equal(db.raw.prepare('SELECT spif_address FROM investors WHERE id=?').get(investorId).spif_address, address);
@@ -797,3 +869,1145 @@ test('D1 rejects duplicate chain and transaction hash even with case differences
   insert.run('one', investorId, 'public', 'Ethereum (ERC-20)', 'USDT', `0x${'d'.repeat(64)}`, '1', 1_000_000, '1', '1', '100000000', '', '', new Date().toISOString());
   assert.throws(() => insert.run('two', investorId, 'public', 'Ethereum (ERC-20)', 'USDT', `0X${'D'.repeat(64)}`, '1', 1_000_000, '1', '1', '100000000', '', '', new Date().toISOString()), /UNIQUE/);
 });
+
+test('foundation subdomain serves photos from /fnd/images with root fallback and root static assets', async () => {
+  const seen = [];
+  env.ASSETS = {
+    fetch: async (input) => {
+      const pathname = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).pathname;
+      seen.push(pathname);
+      if (pathname === '/fnd/images/c-kusuma.jpg') {
+        return new Response(new Uint8Array([0xff, 0xd8]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      if (pathname === '/fnd/images/fallback.jpg') {
+        return new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      if (pathname === '/images/fallback.jpg') {
+        return new Response(new Uint8Array([0xff, 0xd8]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      return new Response('ok', { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+    },
+  };
+
+  const primaryPhoto = await worker.fetch(new Request('https://foundation.sphinxfnd.org/images/c-kusuma.jpg'), env, {});
+  assert.equal(primaryPhoto.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(seen, ['/fnd/images/c-kusuma.jpg']);
+
+  seen.length = 0;
+  const fallbackPhoto = await worker.fetch(new Request('https://foundation.sphinxfnd.org/images/fallback.jpg'), env, {});
+  assert.equal(fallbackPhoto.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(seen, ['/fnd/images/fallback.jpg', '/images/fallback.jpg']);
+
+  seen.length = 0;
+  await worker.fetch(new Request('https://foundation.sphinxfnd.org/assets/favicon.png'), env, {});
+  await worker.fetch(new Request('https://foundation.sphinxfnd.org/site.webmanifest'), env, {});
+  assert.deepEqual(seen, ['/assets/favicon.png', '/site.webmanifest']);
+});
+
+test('adm.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verified Google Sign-In', async () => {
+  env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
+  const now = Math.floor(Date.now() / 1000);
+  db.raw.prepare("INSERT INTO users(id,email,name,role,firebase_uid,status,created_at) VALUES(?,?,?,'admin',?,'active',?)")
+    .run('legacy-admin-id', 'sphinxfnd@gmail.com', 'Legacy Admin', 'uid-legacy', now);
+  db.raw.prepare("INSERT INTO users(id,email,name,role,firebase_uid,status,created_at) VALUES(?,?,?,'admin',?,'active',?)")
+    .run('owner-admin-id', 'foundersphinx@gmail.com', 'Owner Admin', 'uid-owner', now);
+  db.raw.prepare("INSERT INTO admin_mfa_credentials(system,subject,secret_cipher,enabled_at,last_counter) VALUES('ico',?,'cipher',?,0)")
+    .run('owner-admin-id', now);
+
+  const legacyAttempt = await call('/api/auth/session', {
+    method: 'POST',
+    host: 'adm.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'sphinxfnd@gmail.com', provider: 'google.com' }),
+    body: {},
+  });
+  assert.equal(legacyAttempt.response.status, 403);
+
+  const passwordOwnerAttempt = await call('/api/auth/session', {
+    method: 'POST',
+    host: 'adm.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'foundersphinx@gmail.com', provider: 'password' }),
+    body: {},
+  });
+  assert.equal(passwordOwnerAttempt.response.status, 401);
+
+  const validOwnerAttempt = await call('/api/auth/session', {
+    method: 'POST',
+    host: 'adm.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'foundersphinx@gmail.com', provider: 'google.com' }),
+    body: {},
+  });
+  assert.equal(validOwnerAttempt.response.status, 202, JSON.stringify(validOwnerAttempt.value));
+  assert.equal(validOwnerAttempt.value.mfaRequired, true);
+  assert.equal(validOwnerAttempt.value.user.email, 'foundersphinx@gmail.com');
+
+  env.BOOTSTRAP_ADMIN_EMAIL = 'sphinxfnd@gmail.com';
+  const overriddenAttempt = await call('/api/auth/session', {
+    method: 'POST',
+    host: 'adm.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'sphinxfnd@gmail.com', provider: 'google.com' }),
+    body: {},
+  });
+  assert.equal(overriddenAttempt.response.status, 403);
+});
+
+test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery codes on adm.sphinxfnd.org', async () => {
+  env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
+  const now = Math.floor(Date.now() / 1000);
+  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  db.raw.prepare("INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)")
+    .run(await sha256(setupToken), 'foundersphinx@gmail.com', now + 3600, now);
+
+  const authHeader = await firebaseJwt({
+    uid: 'uid-founder-bootstrap',
+    email: 'foundersphinx@gmail.com',
+    provider: 'google.com',
+  });
+  const start = await call('/api/auth/bootstrap-admin', {
+    method: 'POST',
+    host: 'adm.sphinxfnd.org',
+    authorization: authHeader,
+    body: { setupToken },
+  });
+  assert.equal(start.response.status, 200, JSON.stringify(start.value));
+  assert.match(start.value.otpauthUrl, /^otpauth:\/\/totp\//);
+  assert.match(start.value.otpauthUrl, /foundersphinx%40gmail\.com/);
+
+  const enrollmentCookie = start.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1];
+  assert.ok(enrollmentCookie);
+
+  const activate = await call('/api/auth/admin/mfa/enroll/activate', {
+    method: 'POST',
+    host: 'adm.sphinxfnd.org',
+    cookie: `admin_mfa_enrollment=${enrollmentCookie}`,
+    body: { code: await totpCode(start.value.secret) },
+  });
+  assert.equal(activate.response.status, 200, JSON.stringify(activate.value));
+  assert.equal(activate.value.recoveryCodes.length, 10);
+
+  const setCookie = activate.response.headers.get('set-cookie') || '';
+  const session = setCookie.match(/admin_mfa_session=([^;,]+)/)?.[1];
+  const csrf = setCookie.match(/admin_mfa_csrf=([^;,]+)/)?.[1];
+  assert.ok(session && csrf);
+
+  const me = await call('/api/auth/me', {
+    host: 'adm.sphinxfnd.org',
+    cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}`,
+  });
+  assert.equal(me.response.status, 200, JSON.stringify(me.value));
+  assert.equal(me.value.user.email, 'foundersphinx@gmail.com');
+  assert.equal(me.value.user.role, 'admin');
+});
+
+test('public treasury endpoint returns real-time ZEC, BTC, ETH, USDT totals and stage sales with zero PII', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  db.raw.prepare(`UPDATE sale_stages SET token_price='0.10', status='Active', enabled=1, token_allocation_cap='200000000' WHERE id='angel'`).run();
+  db.raw.prepare(`UPDATE sale_stages SET token_price='0.20', status='Upcoming', enabled=0, token_allocation_cap='250000000' WHERE id='private'`).run();
+  db.raw.prepare(`UPDATE sale_stages SET token_price='0.30', status='Upcoming', enabled=0, token_allocation_cap='300000000' WHERE id='public'`).run();
+  db.raw.prepare(`INSERT INTO users(id,email,name,role,investor_id,status,disabled,created_at) VALUES('u-pub','private-inv@example.test','Private Inv','investor','inv-pub','active',0,?)`).run(now);
+  db.raw.prepare(`INSERT INTO investors(id,user_id,name,email,wallet_address,preferred_network,registration_date) VALUES('inv-pub','u-pub','Private Inv','private-inv@example.test','0x9999999999999999999999999999999999999999','Ethereum (ERC-20)',?)`).run(new Date().toISOString());
+
+  db.raw.prepare(`INSERT INTO investments(id,investor_id,sale_stage_id,chain,asset,tx_hash,amount_usdt,amount_usdt_micros,token_price_snapshot,allocation_spx,allocation_units,payment_status,treasury_wallet,sender_wallet,submitted_at)
+    VALUES('inv-1','inv-pub','angel','Ethereum (ERC-20)','USDT','0x1111111111111111111111111111111111111111111111111111111111111111','1500',1500000000,'0.10','15000',1500000000000,'Verified','0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','0x9999999999999999999999999999999999999999',?)`).run(new Date().toISOString());
+  db.raw.prepare(`INSERT INTO investments(id,investor_id,sale_stage_id,chain,asset,tx_hash,amount_usdt,amount_usdt_micros,token_price_snapshot,allocation_spx,allocation_units,payment_status,treasury_wallet,sender_wallet,submitted_at)
+    VALUES('inv-2','inv-pub','private','TRON (TRC-20)','USDT','2222222222222222222222222222222222222222222222222222222222222222','500',500000000,'0.20','2500.12345678',250012345678,'Verified','T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb','TVjsyZ7fYF3qLF6BQgPmTEZy1xrNNyVAAA',?)`).run(new Date().toISOString());
+  db.raw.prepare(`INSERT INTO investments(id,investor_id,sale_stage_id,chain,asset,tx_hash,amount_usdt,amount_usdt_micros,token_price_snapshot,allocation_spx,allocation_units,payment_status,treasury_wallet,sender_wallet,submitted_at)
+    VALUES('inv-3','inv-pub','angel','Bitcoin','BTC','3333333333333333333333333333333333333333333333333333333333333333','0.5',500000,'0.10','3000',300000000000,'Verified','bc1qexample','bc1qsender',?)`).run(new Date().toISOString());
+  db.raw.prepare(`INSERT INTO investments(id,investor_id,sale_stage_id,chain,asset,tx_hash,amount_usdt,amount_usdt_micros,token_price_snapshot,allocation_spx,allocation_units,payment_status,treasury_wallet,sender_wallet,submitted_at)
+    VALUES('inv-4','inv-pub','angel','Zcash','ZEC','4444444444444444444444444444444444444444444444444444444444444444','2.5',2500000,'0.10','2000',200000000000,'Verified','t1example','t1sender',?)`).run(new Date().toISOString());
+
+  const res = await call('/api/public/treasury', { host: 'foundation.sphinxfnd.org' });
+  assert.equal(res.response.status, 200, JSON.stringify(res.value));
+  assert.equal(res.response.headers.get('cache-control'), 'no-store');
+
+  const raw = JSON.stringify(res.value);
+  assert.ok(!raw.includes('private-inv@example.test'));
+  assert.ok(!raw.includes('0x9999999999999999999999999999999999999999'));
+  assert.ok(!raw.includes('bc1qsender'));
+  assert.ok(!raw.includes('t1sender'));
+
+  assert.equal(res.value.totals.verifiedUsdEquivalent, '2500');
+  assert.equal(res.value.totals.verifiedSpxSold, '22500.12345678');
+  assert.equal(res.value.totals.totalSaleCapSpx, '750000000');
+  assert.equal(res.value.totals.verifiedOrderCount, 4);
+
+  assert.deepEqual(res.value.assets.map((a) => a.symbol), ['USDT', 'ETH', 'BTC', 'ZEC']);
+  const usdt = res.value.assets.find((a) => a.symbol === 'USDT');
+  const eth = res.value.assets.find((a) => a.symbol === 'ETH');
+  const btc = res.value.assets.find((a) => a.symbol === 'BTC');
+  const zec = res.value.assets.find((a) => a.symbol === 'ZEC');
+  assert.equal(usdt.amount, '2000');
+  assert.equal(usdt.percentOfTreasury, 80);
+  assert.equal(eth.amount, '0');
+  assert.equal(eth.percentOfTreasury, 0);
+  assert.equal(btc.amount, '0.5');
+  assert.equal(btc.percentOfTreasury, 12);
+  assert.equal(zec.amount, '2.5');
+  assert.equal(zec.percentOfTreasury, 8);
+  assert.equal(usdt.networks.find((n) => n.network === 'Ethereum (ERC-20)').amount, '1500');
+  assert.equal(usdt.networks.find((n) => n.network === 'TRON (TRC-20)').amount, '500');
+
+  const angel = res.value.stages.find((s) => s.id === 'angel');
+  const priv = res.value.stages.find((s) => s.id === 'private');
+  assert.equal(angel.verifiedSpx, '20000');
+  assert.equal(priv.verifiedSpx, '2500.12345678');
+  assert.equal(angel.raisedUsdt, '2000');
+  assert.equal(angel.raisedUsdValue, '2000');
+  assert.equal(priv.raisedUsdt, '500');
+  assert.equal(priv.raisedUsdValue, '500');
+  assert.deepEqual(angel.sellers, []);
+  assert.deepEqual(priv.sellers, []);
+});
+
+test('subdomain proxy blocks path traversal and malformed cookies/slugs never return 500', async () => {
+  const seen = [];
+  env.ASSETS = {
+    fetch: async (input) => {
+      seen.push(new URL(typeof input === 'string' || input instanceof URL ? input : input.url).pathname);
+      return new Response('ok', { status: 200 });
+    },
+  };
+  const traversal = await worker.fetch(new Request('https://foundation.sphinxfnd.org/..%2fadmin'), env, {});
+  assert.equal(traversal.status, 404);
+  const wpTraversal = await worker.fetch(new Request('https://whitepaper.sphinxfnd.org/%2e%2e%2fsecret'), env, {});
+  assert.equal(wpTraversal.status, 404);
+  const blocksBackslash = await worker.fetch(new Request('https://blocks.sphinxfnd.org/..%5csecret'), env, {});
+  assert.equal(blocksBackslash.status, 404);
+  const wpDoubleSlash = await worker.fetch(new Request('https://whitepaper.sphinxfnd.org//evil.example'), env, {});
+  assert.equal(wpDoubleSlash.status, 404);
+  assert.deepEqual(seen, []);
+
+  const valid = await worker.fetch(new Request('https://foundation.sphinxfnd.org/about'), env, {});
+  assert.equal(valid.status, 200);
+  assert.deepEqual(seen, ['/fnd/about']);
+
+  const badCookie = await call('/api/auth/me', { cookie: 'spx_session=%E0%A4%A' });
+  assert.equal(badCookie.response.status, 401);
+
+  const badSlug = await call('/api/blog/%E0%A4%A');
+  assert.equal(badSlug.response.status, 404);
+});
+
+test('admin config rejects malformed treasury payloads and stages cannot shrink below reserved allocations', async () => {
+  await bootstrapAdmin();
+  const admin = await login(ADMIN_EMAIL, '');
+
+  const badTreasury = await call('/api/admin/config', {
+    method: 'PUT',
+    cookie: admin.cookie,
+    body: { treasury: { networks: { 'Ethereum (ERC-20)': null } } },
+  });
+  assert.equal(badTreasury.response.status, 400);
+
+  const arrayTreasury = await call('/api/admin/config', {
+    method: 'PUT',
+    cookie: admin.cookie,
+    body: { treasury: [] },
+  });
+  assert.equal(arrayTreasury.response.status, 400);
+
+  const invite = await createInvite(admin.cookie, 'Cap Guard Investor', 'cap-guard@example.test');
+  await acceptInvite(invite.inviteUrl);
+  const investorId = db.raw.prepare('SELECT id FROM investors WHERE email=?').get('cap-guard@example.test').id;
+  db.raw.prepare(`INSERT INTO investments(id,investor_id,sale_stage_id,chain,asset,tx_hash,amount_usdt,amount_usdt_micros,token_price_snapshot,allocation_spx,allocation_units,payment_status,treasury_wallet,sender_wallet,submitted_at)
+    VALUES('cap-inv-1',?,'public','Ethereum (ERC-20)','USDT',?,'500',500000000,'0.5','1000','100000000000','Verified','0x1111111111111111111111111111111111111111','0x2222222222222222222222222222222222222222',?)`)
+    .run(investorId, `0x${'c'.repeat(64)}`, new Date().toISOString());
+
+  const blockedActivate = await call('/api/admin/stages', {
+    method: 'PUT',
+    cookie: admin.cookie,
+    body: {
+      id: 'public',
+      status: 'Active',
+      enabled: true,
+      tokenPrice: '0.5',
+      minInvestmentUsdt: '10',
+      maxInvestmentUsdt: '10000',
+      tokenAllocationCap: '10000',
+      startDate: '2026-01-01',
+      endDate: '2027-01-01',
+    },
+  });
+  assert.equal(blockedActivate.response.status, 409);
+  assert.equal(blockedActivate.value.code, 'SELLER_POOLS_REQUIRED');
+
+  const shrinkCap = await call('/api/admin/stages', {
+    method: 'PUT',
+    cookie: admin.cookie,
+    body: {
+      id: 'public',
+      status: 'Paused',
+      enabled: false,
+      tokenPrice: '0.5',
+      minInvestmentUsdt: '10',
+      maxInvestmentUsdt: '10000',
+      tokenAllocationCap: '500',
+      startDate: '2026-01-01',
+      endDate: '2027-01-01',
+    },
+  });
+  assert.equal(shrinkCap.response.status, 409);
+  assert.match(shrinkCap.value.error, /cannot be lowered/i);
+});
+
+test('over-cap payment submission returns 409 without phantom notifications or audit events', async () => {
+  env.PAYMENTS_ENABLED = 'true';
+  await bootstrapAdmin();
+  const admin = await login(ADMIN_EMAIL, '');
+  const invite = await createInvite(admin.cookie, 'Overcap Investor', 'overcap@example.test');
+  const investor = await acceptInvite(invite.inviteUrl);
+  const investorId = db.raw.prepare('SELECT id FROM investors WHERE email=?').get('overcap@example.test').id;
+  db.raw.prepare("UPDATE investors SET account_status='Verified', spif_address=?, spif_status='verified' WHERE id=?")
+    .run(`SPIF ${'A'.repeat(64)}`, investorId);
+
+  const today = new Date().toISOString().slice(0, 10);
+  // Direct wallet changes via /api/admin/config must fail closed (timelock required)
+  const directTreasury = await call('/api/admin/config', {
+    method: 'PUT',
+    cookie: admin.cookie,
+    body: {
+      treasury: {
+        networks: {
+          'Ethereum (ERC-20)': {
+            address: '0x1111111111111111111111111111111111111111',
+            contractAddress: '0x2222222222222222222222222222222222222222',
+          },
+        },
+      },
+    },
+  });
+  assert.equal(directTreasury.response.status, 409);
+  assert.equal(directTreasury.value.code, 'TREASURY_TIMELOCK_REQUIRED');
+
+  // Seed treasury purely inside test DB to verify payment cap rejection logic
+  db.raw.prepare("UPDATE portal_config SET value_json=? WHERE key='treasury'").run(JSON.stringify({
+    networks: {
+      'Ethereum (ERC-20)': {
+        address: '0x1111111111111111111111111111111111111111',
+        contractAddress: '0x2222222222222222222222222222222222222222',
+        assetSymbol: 'USDT',
+      },
+    },
+  }));
+  // Production API must refuse activating a stage while seller pools are blank
+  const blockedStage = await call('/api/admin/stages', {
+    method: 'PUT',
+    cookie: admin.cookie,
+    body: {
+      id: 'public',
+      status: 'Active',
+      enabled: true,
+      tokenPrice: '1',
+      minInvestmentUsdt: '1',
+      maxInvestmentUsdt: '1000',
+      tokenAllocationCap: '50',
+      startDate: today,
+      endDate: today,
+    },
+  });
+  assert.equal(blockedStage.response.status, 409);
+  assert.equal(blockedStage.value.code, 'SELLER_POOLS_REQUIRED');
+
+  // Seed active stage purely inside test DB to verify payment cap rejection logic
+  db.raw.prepare(`UPDATE sale_stages SET status='Active', enabled=1, token_price='1', min_investment_usdt='1',
+    max_investment_usdt='1000', token_allocation_cap='50', start_date=?, end_date=? WHERE id='public'`)
+    .run(today, today);
+
+  const notificationsBefore = db.raw.prepare('SELECT COUNT(*) AS count FROM notifications').get().count;
+  const auditsBefore = db.raw.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE action='Submitted Payment'").get().count;
+
+  const overcap = await call('/api/payments', {
+    method: 'POST',
+    cookie: investor.cookie,
+    body: {
+      stageId: 'public',
+      chain: 'Ethereum (ERC-20)',
+      asset: 'USDT',
+      txHash: `0x${'f'.repeat(64)}`,
+      senderWallet: '0x3333333333333333333333333333333333333333',
+      usdtAmount: '100',
+    },
+  });
+  assert.equal(overcap.response.status, 409);
+
+  const notificationsAfter = db.raw.prepare('SELECT COUNT(*) AS count FROM notifications').get().count;
+  const auditsAfter = db.raw.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE action='Submitted Payment'").get().count;
+  assert.equal(notificationsAfter, notificationsBefore);
+  assert.equal(auditsAfter, auditsBefore);
+});
+
+test('unconfigured treasury shows "Not yet available" and rejects quotes and orders on Worker', async () => {
+  env.PAYMENTS_ENABLED = 'false';
+  await bootstrapAdmin();
+  const admin = await login(ADMIN_EMAIL, '');
+  const invite = await createInvite(admin.cookie, 'Unavailable Investor', 'unavail@example.test');
+  const investor = await acceptInvite(invite.inviteUrl);
+  const investorId = db.raw.prepare('SELECT id FROM investors WHERE email=?').get('unavail@example.test').id;
+  db.raw.prepare("UPDATE investors SET account_status='Verified', spif_address=?, spif_status='verified' WHERE id=?")
+    .run(`SPIF ${'B'.repeat(64)}`, investorId);
+
+  const pub = await call('/api/public/treasury');
+  assert.equal(pub.response.status, 200);
+  for (const asset of pub.value.assets) {
+    assert.equal(asset.configured, false);
+    assert.equal(asset.availabilityLabel, 'Not yet available');
+    for (const net of asset.networks) {
+      assert.equal(net.configured, false);
+      assert.equal(net.availabilityLabel, 'Not yet available');
+    }
+  }
+
+  const portal = await call('/api/portal', { cookie: investor.cookie });
+  assert.equal(portal.response.status, 200);
+  assert.equal(portal.value.realPaymentsEnabled, false);
+  for (const net of Object.values(portal.value.treasuryConfig.networks)) {
+    assert.equal(net.address, '');
+    assert.equal(net.contractAddress, '');
+    assert.equal(net.configured, false);
+    assert.equal(net.availabilityLabel, 'Not yet available');
+  }
+
+  // With PAYMENTS_ENABLED=false, quotes and payments stay fail-closed (403)
+  const closedQuote = await call('/api/investor/quote', {
+    method: 'POST',
+    cookie: investor.cookie,
+    body: { chain: 'Ethereum (ERC-20)', asset: 'USDT' },
+  });
+  assert.equal(closedQuote.response.status, 403);
+  assert.match(closedQuote.value.error, /not yet available/i);
+
+  const closedOrder = await call('/api/payments', {
+    method: 'POST',
+    cookie: investor.cookie,
+    body: {
+      stageId: 'public',
+      chain: 'Ethereum (ERC-20)',
+      asset: 'USDT',
+      txHash: `0x${'a'.repeat(64)}`,
+      senderWallet: '0x3333333333333333333333333333333333333333',
+      usdtAmount: '100',
+    },
+  });
+  assert.equal(closedOrder.response.status, 403);
+
+  // Even if PAYMENTS_ENABLED were toggled true with an active stage, blank treasury must reject quotes & orders (503)
+  env.PAYMENTS_ENABLED = 'true';
+  const today = new Date().toISOString().slice(0, 10);
+  db.raw.prepare(`UPDATE sale_stages SET status='Active', enabled=1, token_price='1', min_investment_usdt='1',
+    max_investment_usdt='1000', token_allocation_cap='500', start_date=?, end_date=? WHERE id='public'`)
+    .run(today, today);
+
+  for (const [chain, asset, txHash, senderWallet] of [
+    ['Ethereum (ERC-20)', 'USDT', `0x${'b'.repeat(64)}`, '0x3333333333333333333333333333333333333333'],
+    ['TRON (TRC-20)', 'USDT', 'c'.repeat(64), 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb'],
+    ['Bitcoin (Native SegWit)', 'BTC', 'd'.repeat(64), 'bc1qexample'],
+    ['Zcash (Transparent)', 'ZEC', 'e'.repeat(64), 't1example'],
+    ['Ethereum (ETH)', 'ETH', `0x${'d'.repeat(64)}`, '0x3333333333333333333333333333333333333333'],
+  ]) {
+    const q = await call('/api/investor/quote', {
+      method: 'POST',
+      cookie: investor.cookie,
+      body: { chain, asset },
+    });
+    assert.equal(q.response.status, 503, `Expected 503 quote for ${chain}`);
+    assert.equal(q.value.code, 'TREASURY_NOT_CONFIGURED');
+    assert.match(q.value.error, /not yet available/i);
+
+    const p = await call('/api/payments', {
+      method: 'POST',
+      cookie: investor.cookie,
+      body: { stageId: 'public', chain, asset, txHash, senderWallet, usdtAmount: '100' },
+    });
+    assert.equal(p.response.status, 503, `Expected 503 payment for ${chain}`);
+    assert.equal(p.value.code, 'TREASURY_NOT_CONFIGURED');
+    assert.match(p.value.error, /not yet available/i);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Watch-only multi-asset checkout + Governance + WebAuthn passkey tests
+// ---------------------------------------------------------------------------
+
+function makeTestXpubs() {
+  // Deterministic test-only BIP-39 mnemonic (never used in production)
+  const testMnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  const seed = mnemonicToSeedSync(testMnemonic);
+  const root = HDKey.fromMasterSeed(seed);
+  const account = root.derive("m/84'/0'/0'");
+  return {
+    xpub: account.publicExtendedKey,
+    xprv: account.privateExtendedKey,
+  };
+}
+
+async function setupCheckoutInvestor(email = 'checkout@example.test') {
+  const admin = await login(ADMIN_EMAIL, '');
+  const invite = await createInvite(admin.cookie, 'Checkout Investor', email);
+  const investor = await acceptInvite(invite.inviteUrl);
+  const investorId = db.raw.prepare('SELECT id FROM investors WHERE email=?').get(email).id;
+  db.raw.prepare("UPDATE investors SET account_status='Verified', spif_address=?, spif_status='verified' WHERE id=?")
+    .run(`SPIF ${crypto.randomUUID().replaceAll('-', '').padEnd(64, 'A').slice(0, 64).toUpperCase()}`, investorId);
+  return { admin, investor, investorId };
+}
+
+test('watch-only checkout assigns monotonic unique indices, enforces blank seller pools, all 8 routes, and concurrent stage caps', async () => {
+  const { xpub, xprv } = makeTestXpubs();
+  assert.throws(() => normalizeWatchOnlyXpub(xprv), /private keys are strictly forbidden/i);
+
+  await bootstrapAdmin();
+  const { investor } = await setupCheckoutInvestor('multi@example.test');
+  const today = new Date().toISOString().slice(0, 10);
+  db.raw.prepare(`UPDATE sale_stages SET status='Active', enabled=1, token_price='0.10', min_investment_usdt='1',
+    max_investment_usdt='100000', token_allocation_cap='3000', start_date=?, end_date=? WHERE id='public'`)
+    .run(today, today);
+
+  env.PAYMENTS_ENABLED = 'true';
+  env.BTC_WATCH_ONLY_XPUB = xpub;
+  env.ZEC_WATCH_ONLY_XPUB = xpub;
+  env.EVM_WATCH_ONLY_XPUB = xpub;
+  env.TRON_WATCH_ONLY_XPUB = xpub;
+
+  setWorkerPriceFeedForTests(async (asset) => {
+    const rates = {
+      BTC: 100_000_000_000n, // $100,000
+      ETH: 2_000_000_000n,   // $2,000
+      ZEC: 50_000_000n,      // $50
+      USDT: 1_000_000n,      // $1
+    };
+    return { asset, rateUsdMicro: rates[asset], fetchedAtMs: Date.now(), sourceHealthy: true, source: 'test' };
+  });
+
+  try {
+    // 1. Blank seller pools must still reject quotes even when xpubs and PAYMENTS_ENABLED=true are set
+    const blocked = await call('/api/investor/quote', {
+      method: 'POST', cookie: investor.cookie,
+      body: { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' },
+    });
+    assert.equal(blocked.response.status, 409);
+    assert.equal(blocked.value.code, 'SELLER_POOLS_REQUIRED');
+
+    // 2. Enable test-only seller pools for quote/checkout verification
+    setStageSellersForTests({ public: [['public_ico_pool', 'Test Pool', '3000']] });
+
+    // Stale price feed fails closed with 503
+    setWorkerPriceFeedForTests(async (asset) => ({
+      asset, rateUsdMicro: 100_000_000_000n, fetchedAtMs: Date.now() - 6 * 60 * 1000, sourceHealthy: true,
+    }));
+    const stale = await call('/api/investor/quote', {
+      method: 'POST', cookie: investor.cookie,
+      body: { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' },
+    });
+    assert.equal(stale.response.status, 503);
+    assert.equal(stale.value.code, 'PRICE_FEED_STALE');
+
+    // Restore fresh price feed
+    setWorkerPriceFeedForTests(async (asset) => ({
+      asset,
+      rateUsdMicro: { BTC: 100_000_000_000n, ETH: 2_000_000_000n, ZEC: 50_000_000n, USDT: 1_000_000n }[asset],
+      fetchedAtMs: Date.now(),
+      sourceHealthy: true,
+    }));
+
+    // 3. Verify all 8 routes derive valid distinct addresses (incl. BSC 18-decimal USDT)
+    const routes = [
+      ['Bitcoin (Native SegWit)', 'BTC', '0.0001', /^bc1q/],        // $10 -> 100 SPX
+      ['Zcash (Transparent)', 'ZEC', '0.2', /^t1/],                  // $10 -> 100 SPX
+      ['Ethereum (ETH)', 'ETH', '0.005', /^0x[0-9a-f]{40}$/],        // $10 -> 100 SPX
+      ['Ethereum (ERC-20)', 'USDT', '10', /^0x[0-9a-f]{40}$/],       // $10 -> 100 SPX
+      ['Arbitrum One', 'USDT', '10', /^0x[0-9a-f]{40}$/],            // $10 -> 100 SPX
+      ['BNB Smart Chain (BEP-20)', 'USDT', '10.123456789', /^0x[0-9a-f]{40}$/], // 18 decimals!
+      ['Polygon (POS)', 'USDT', '10', /^0x[0-9a-f]{40}$/],           // $10 -> 100 SPX
+      ['TRON (TRC-20)', 'USDT', '10', /^T[1-9A-HJ-NP-Za-km-z]{33}$/], // $10 -> 100 SPX
+    ];
+    const seenAddrs = new Set();
+    for (const [network, asset, amount, pattern] of routes) {
+      const res = await call('/api/investor/quote', {
+        method: 'POST', cookie: investor.cookie,
+        body: { stageId: 'public', network, asset, amount },
+      });
+      assert.equal(res.response.status, 201, `${network}: ${JSON.stringify(res.value)}`);
+      assert.match(res.value.order.depositAddress, pattern);
+      assert.ok(!seenAddrs.has(res.value.order.depositAddress.toLowerCase()), 'Address must never be reused');
+      seenAddrs.add(res.value.order.depositAddress.toLowerCase());
+      if (network === 'BNB Smart Chain (BEP-20)') {
+        assert.equal(res.value.order.assetDecimals, 18);
+      }
+    }
+
+    // 4. Concurrent BTC quotes assign strictly monotonic indices & enforce remaining cap atomically
+    // Remaining cap = 3000 - (7*100 + 101.23456789) = ~2198.76543211 SPX
+    // Each 0.001 BTC quote = $100 = 1000 SPX -> only 2 can succeed concurrently out of 5!
+    const concurrent = await Promise.all(
+      Array.from({ length: 5 }, () => call('/api/investor/quote', {
+        method: 'POST', cookie: investor.cookie,
+        body: { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' },
+      })),
+    );
+    const createdOrders = concurrent.filter((r) => r.response.status === 201);
+    const rejectedOrders = concurrent.filter((r) => r.response.status === 409 && r.value.code === 'STAGE_CAP_EXCEEDED');
+    assert.equal(createdOrders.length, 2, `Expected exactly 2 quotes under cap, got ${createdOrders.length}`);
+    assert.equal(rejectedOrders.length, 3);
+    const btcIndices = createdOrders.map((r) => Number(r.value.order.derivationPath.split('/').pop()));
+    assert.equal(new Set(btcIndices).size, 2, 'Concurrent quotes must receive strictly unique indices');
+  } finally {
+    setStageSellersForTests(null);
+    setWorkerPriceFeedForTests(null);
+  }
+});
+
+test('verify enforces single credit per output, quote lock expiry, confirmations, and reorg hold revocation', async () => {
+  const { xpub } = makeTestXpubs();
+  await bootstrapAdmin();
+  const { investor } = await setupCheckoutInvestor('verify@example.test');
+  const today = new Date().toISOString().slice(0, 10);
+  db.raw.prepare(`UPDATE sale_stages SET status='Active', enabled=1, token_price='0.10', min_investment_usdt='1',
+    max_investment_usdt='10000', token_allocation_cap='50000', start_date=?, end_date=? WHERE id='public'`)
+    .run(today, today);
+
+  env.PAYMENTS_ENABLED = 'true';
+  env.BTC_WATCH_ONLY_XPUB = xpub;
+  env.ZEC_WATCH_ONLY_XPUB = xpub;
+  setStageSellersForTests({ public: [['public_ico_pool', 'Test Pool', '50000']] });
+  setWorkerPriceFeedForTests(async (asset) => ({
+    asset,
+    rateUsdMicro: asset === 'BTC' ? 100_000_000_000n : 50_000_000n,
+    fetchedAtMs: Date.now(),
+    sourceHealthy: true,
+  }));
+
+  try {
+    const q1 = await call('/api/investor/quote', {
+      method: 'POST', cookie: investor.cookie,
+      body: { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' },
+    });
+    const q2 = await call('/api/investor/quote', {
+      method: 'POST', cookie: investor.cookie,
+      body: { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' },
+    });
+    const qLate = await call('/api/investor/quote', {
+      method: 'POST', cookie: investor.cookie,
+      body: { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' },
+    });
+    const qZec = await call('/api/investor/quote', {
+      method: 'POST', cookie: investor.cookie,
+      body: { stageId: 'public', network: 'Zcash (Transparent)', asset: 'ZEC', amount: '2' },
+    });
+    assert.equal(q1.response.status, 201);
+    assert.equal(q2.response.status, 201);
+    assert.equal(qLate.response.status, 201);
+    assert.equal(qZec.response.status, 201);
+
+    const txid1 = '1'.repeat(64);
+    // Below minConfirmations -> Pending Verification
+    setWorkerDepositVerifierForTests(async (p) => ({
+      found: true, txid: p.txid, network: p.network, asset: p.asset, tokenContract: null,
+      confirmations: 1, receivedUnits: 100_000n, blockHeight: 900_000, blockHash: 'a'.repeat(64),
+      outputRefs: [{ outputRef: 'vout:0', amountUnits: 100_000n }], confirmed: false, sourceCount: 1, sourcesAgreed: true,
+    }));
+    const pending = await call(`/api/investor/orders/${q1.value.order.id}/verify`, {
+      method: 'POST', cookie: investor.cookie, body: { txHash: txid1 },
+    });
+    assert.equal(pending.response.status, 200);
+    assert.equal(pending.value.order.paymentStatus, 'Pending Verification');
+
+    // Reaches 3 confirmations -> Confirmed + credited
+    setWorkerDepositVerifierForTests(async (p) => ({
+      found: true, txid: p.txid, network: p.network, asset: p.asset, tokenContract: null,
+      confirmations: 3, receivedUnits: 100_000n, blockHeight: 900_000, blockHash: 'a'.repeat(64),
+      outputRefs: [{ outputRef: 'vout:0', amountUnits: 100_000n }], confirmed: true, sourceCount: 1, sourcesAgreed: true,
+    }));
+    const confirmed = await call(`/api/investor/orders/${q1.value.order.id}/verify`, {
+      method: 'POST', cookie: investor.cookie, body: { txHash: txid1 },
+    });
+    assert.equal(confirmed.response.status, 200);
+    assert.equal(confirmed.value.order.paymentStatus, 'Confirmed');
+    assert.equal(confirmed.value.order.creditedSpx, '1000');
+
+    // Replay same (network, txHash, vout:0) on q2 -> strictly blocked (409 OUTPUT_ALREADY_CREDITED)
+    const replay = await call(`/api/investor/orders/${q2.value.order.id}/verify`, {
+      method: 'POST', cookie: investor.cookie, body: { txHash: txid1 },
+    });
+    assert.equal(replay.response.status, 409);
+    assert.equal(replay.value.code, 'OUTPUT_ALREADY_CREDITED');
+
+    // Block hash change on q1 -> Reorg Hold + revokes credit + marks output revoked
+    setWorkerDepositVerifierForTests(async (p) => ({
+      found: true, txid: p.txid, network: p.network, asset: p.asset, tokenContract: null,
+      confirmations: 3, receivedUnits: 100_000n, blockHeight: 900_000, blockHash: 'b'.repeat(64),
+      outputRefs: [{ outputRef: 'vout:0', amountUnits: 100_000n }], confirmed: true, sourceCount: 1, sourcesAgreed: true,
+    }));
+    const reorg = await call(`/api/investor/orders/${q1.value.order.id}/verify`, {
+      method: 'POST', cookie: investor.cookie, body: { txHash: txid1 },
+    });
+    assert.equal(reorg.response.status, 200);
+    assert.equal(reorg.value.order.paymentStatus, 'Reorg Hold');
+    assert.equal(reorg.value.order.creditedSpx, '0');
+    const outRow = db.raw.prepare('SELECT status FROM ico_credited_outputs WHERE order_id=?').get(q1.value.order.id);
+    assert.equal(outRow.status, 'revoked');
+
+    // Late transfer after 15-minute quote lock expires -> Expired with refund flagged
+    db.raw.prepare('UPDATE ico_orders SET quote_expires_at_ms=? WHERE id=?').run(Date.now() - 1000, qLate.value.order.id);
+    setWorkerDepositVerifierForTests(async (p) => ({
+      found: true, txid: p.txid, network: p.network, asset: p.asset, tokenContract: null,
+      confirmations: 5, receivedUnits: 100_000n, blockHeight: 900_010, blockHash: 'c'.repeat(64),
+      outputRefs: [{ outputRef: 'vout:1', amountUnits: 100_000n }], confirmed: true, sourceCount: 1, sourcesAgreed: true,
+    }));
+    const late = await call(`/api/investor/orders/${qLate.value.order.id}/verify`, {
+      method: 'POST', cookie: investor.cookie, body: { txHash: '2'.repeat(64) },
+    });
+    assert.equal(late.response.status, 200);
+    assert.equal(late.value.order.paymentStatus, 'Expired');
+    assert.equal(late.value.order.settlementOutcome, 'late_transfer');
+    assert.equal(late.value.order.refundAmount, '0.001');
+
+    // ZEC dual-source disagreement holds order
+    setWorkerDepositVerifierForTests(async (p) => ({
+      found: true, txid: p.txid, network: p.network, asset: p.asset, tokenContract: null,
+      confirmations: 12, receivedUnits: 200_000_000n, blockHeight: 2_500_000, blockHash: 'd'.repeat(64),
+      outputRefs: [{ outputRef: 'vout:0', amountUnits: 200_000_000n }], confirmed: false, sourceCount: 1, sourcesAgreed: false,
+    }));
+    const zecHold = await call(`/api/investor/orders/${qZec.value.order.id}/verify`, {
+      method: 'POST', cookie: investor.cookie, body: { txHash: '3'.repeat(64) },
+    });
+    assert.equal(zecHold.response.status, 200);
+    assert.equal(zecHold.value.order.paymentStatus, 'Pending Verification');
+    assert.equal(zecHold.value.order.creditedSpx, '0');
+  } finally {
+    setStageSellersForTests(null);
+    setWorkerPriceFeedForTests(null);
+    setWorkerDepositVerifierForTests(null);
+  }
+});
+
+test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 WebAuthn passkey enforcement', async () => {
+  const { xpub, xprv } = makeTestXpubs();
+  await bootstrapAdmin();
+  const admin1 = await login(ADMIN_EMAIL, '');
+
+  // Create a second admin user with active TOTP MFA session directly in D1 for distinct approver testing
+  const admin2Email = 'approver2@example.test';
+  const admin2Id = 'admin-2-test';
+  const nowSec = Math.floor(Date.now() / 1000);
+  db.raw.prepare("INSERT INTO users (id, email, name, role, firebase_uid, status, disabled, created_at) VALUES (?, ?, 'Approver 2', 'admin', 'uid-admin-2', 'active', 0, ?)")
+    .run(admin2Id, admin2Email, nowSec);
+  const admin2Token = 'admin2-mfa-tok';
+  const admin2Csrf = 'admin2-csrf-tok';
+  db.raw.prepare("INSERT INTO admin_mfa_sessions (token_hash, csrf_hash, system, subject, email, role, expires_at, created_at) VALUES (?, ?, 'ico', ?, ?, 'admin', ?, ?)")
+    .run(await sha256(admin2Token), await sha256(admin2Csrf), admin2Id, admin2Email, nowSec + 1800, nowSec);
+  const admin2Cookie = `admin_mfa_session=${admin2Token}; admin_mfa_csrf=${admin2Csrf}`;
+
+  // Fails closed without 2 distinct approvers configured
+  const noApprovers = await call('/api/admin/treasury/proposals', {
+    method: 'POST', cookie: admin1.cookie,
+    body: { summary: 'Set BTC watch-only xpub', payload: { btcWatchXpub: xpub } },
+  });
+  assert.equal(noApprovers.response.status, 503);
+  assert.equal(noApprovers.value.code, 'TREASURY_APPROVERS_UNCONFIGURED');
+
+  env.TREASURY_APPROVER_EMAILS = `${ADMIN_EMAIL},${admin2Email}`;
+
+  // Rejects xprv inside proposal
+  const badXprv = await call('/api/admin/treasury/proposals', {
+    method: 'POST', cookie: admin1.cookie,
+    body: { summary: 'Attempt xprv upload', payload: { btcWatchXpub: xprv } },
+  });
+  assert.equal(badXprv.response.status, 400);
+
+  // Valid proposal starts at 1/2 approvals
+  const prop = await call('/api/admin/treasury/proposals', {
+    method: 'POST', cookie: admin1.cookie,
+    body: { summary: 'Set BTC watch-only xpub', payload: { btcWatchXpub: xpub } },
+  });
+  assert.equal(prop.response.status, 201, JSON.stringify(prop.value));
+  const propId = prop.value.id;
+
+  // Self-approval blocked
+  const selfApprove = await call(`/api/admin/treasury/proposals/${propId}/approve`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(selfApprove.response.status, 409);
+  assert.equal(selfApprove.value.code, 'DISTINCT_APPROVER_REQUIRED');
+
+  // Second distinct approver moves status to Ready
+  const secondApprove = await call(`/api/admin/treasury/proposals/${propId}/approve`, {
+    method: 'POST', cookie: admin2Cookie, body: {},
+  });
+  assert.equal(secondApprove.response.status, 200);
+  assert.equal(secondApprove.value.status, 'Ready');
+
+  // Execution blocked before 24 hours elapse
+  const tooEarly = await call(`/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(tooEarly.response.status, 409);
+  assert.equal(tooEarly.value.code, 'TIMELOCK_ACTIVE');
+
+  // Test ES256 WebAuthn passkey registration, enforcement, and assertion
+  env.OWNER_REQUIRE_PASSKEY = 'true';
+  const blockedNoPasskey = await call(`/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(blockedNoPasskey.response.status, 403);
+  assert.equal(blockedNoPasskey.value.code, 'PASSKEY_ENROLLMENT_REQUIRED');
+
+  const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+  const xBytes = Buffer.from(jwk.x, 'base64url');
+  const yBytes = Buffer.from(jwk.y, 'base64url');
+  const regOpts = await call('/api/auth/passkey/register/options', { method: 'POST', cookie: admin1.cookie, body: {} });
+  assert.equal(regOpts.response.status, 200);
+
+  // Build minimal CBOR COSE ES256 key & attestationObject
+  const coseKey = Buffer.concat([
+    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]), xBytes,
+    Buffer.from([0x22, 0x58, 0x20]), yBytes,
+  ]);
+  const credId = Buffer.from('test-cred-id-0001');
+  const rpHash = createHash('sha256').update('spx.sphinxfnd.org').digest();
+  const flags = Buffer.from([0x45]); // UP | UV | AT
+  const signCount0 = Buffer.alloc(4);
+  const aaguid = Buffer.alloc(16);
+  const credLen = Buffer.from([(credId.length >> 8) & 0xff, credId.length & 0xff]);
+  const authData = Buffer.concat([rpHash, flags, signCount0, aaguid, credLen, credId, coseKey]);
+  const attPrefix = Buffer.from([0xa1, 0x68, ...Buffer.from('authData'), 0x58, authData.length]);
+  const attestationObject = Buffer.concat([attPrefix, authData]).toString('base64url');
+  const regClientData = Buffer.from(JSON.stringify({
+    type: 'webauthn.create', challenge: regOpts.value.options.challenge, origin: 'https://spx.sphinxfnd.org',
+  })).toString('base64url');
+
+  const regVerify = await call('/api/auth/passkey/register/verify', {
+    method: 'POST', cookie: admin1.cookie,
+    body: { challengeId: regOpts.value.challengeId, label: 'Test YubiKey', credential: { response: { clientDataJSON: regClientData, attestationObject } } },
+  });
+  assert.equal(regVerify.response.status, 201, JSON.stringify(regVerify.value));
+
+  // Helper to convert P1363 64-byte ECDSA sig to DER for WebAuthn assertion payload
+  const p1363ToDer = (raw) => {
+    const encInt = (buf) => {
+      let i = 0; while (i < buf.length - 1 && buf[i] === 0) i++;
+      const s = buf.subarray(i);
+      const pad = (s[0] & 0x80) ? Buffer.concat([Buffer.from([0]), s]) : s;
+      return Buffer.concat([Buffer.from([0x02, pad.length]), pad]);
+    };
+    const body = Buffer.concat([encInt(raw.subarray(0, 32)), encInt(raw.subarray(32, 64))]);
+    return Buffer.concat([Buffer.from([0x30, body.length]), body]);
+  };
+
+  // Sign WebAuthn assertion with signCount = 1
+  const authOpts = await call('/api/auth/passkey/auth/options', { method: 'POST', cookie: admin1.cookie, body: {} });
+  assert.equal(authOpts.response.status, 200);
+  const authClientDataBytes = Buffer.from(JSON.stringify({
+    type: 'webauthn.get', challenge: authOpts.value.options.challenge, origin: 'https://spx.sphinxfnd.org',
+  }));
+  const authCount1 = Buffer.from([0, 0, 0, 1]);
+  const getAuthData = Buffer.concat([rpHash, Buffer.from([0x05]), authCount1]); // UP | UV
+  const signedData = Buffer.concat([getAuthData, createHash('sha256').update(authClientDataBytes).digest()]);
+  const rawSig = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, signedData));
+  const authVerify = await call('/api/auth/passkey/auth/verify', {
+    method: 'POST', cookie: admin1.cookie,
+    body: {
+      challengeId: authOpts.value.challengeId,
+      credential: {
+        id: credId.toString('base64url'),
+        response: {
+          clientDataJSON: authClientDataBytes.toString('base64url'),
+          authenticatorData: getAuthData.toString('base64url'),
+          signature: p1363ToDer(rawSig).toString('base64url'),
+        },
+      },
+    },
+  });
+  assert.equal(authVerify.response.status, 200, JSON.stringify(authVerify.value));
+
+  // Fast-forward 24h timelock and execute proposal
+  db.raw.prepare('UPDATE treasury_proposals SET execute_after_ms=? WHERE id=?').run(Date.now() - 1000, propId);
+  const exec = await call(`/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(exec.response.status, 200, JSON.stringify(exec.value));
+  const storedCfg = JSON.parse(db.raw.prepare("SELECT value_json FROM portal_config WHERE key='treasury'").get().value_json);
+  assert.equal(storedCfg.btcWatchXpub, xpub);
+
+  // Public portal response reports configured without exposing raw xpub
+  const portal = await call('/api/portal', { cookie: admin1.cookie });
+  assert.equal(portal.value.treasuryConfig.xpubConfigured.btc_p2wpkh, true);
+  assert.equal(portal.value.treasuryConfig.btcWatchXpub, undefined);
+
+  // 48-hour recovery hold lifecycle
+  const holdReq = await call('/api/auth/recovery-hold', {
+    method: 'POST', cookie: admin1.cookie, body: { reason: 'Lost hardware security key' },
+  });
+  assert.equal(holdReq.response.status, 201);
+  const holdId = holdReq.value.id;
+
+  const earlyComplete = await call(`/api/auth/recovery-hold/${holdId}/complete`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(earlyComplete.response.status, 409);
+  assert.equal(earlyComplete.value.code, 'RECOVERY_HOLD_ACTIVE');
+
+  db.raw.prepare('UPDATE recovery_holds SET unlock_after_ms=? WHERE id=?').run(Date.now() - 1000, holdId);
+  const unapprovedComplete = await call(`/api/auth/recovery-hold/${holdId}/complete`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(unapprovedComplete.response.status, 409);
+  assert.equal(unapprovedComplete.value.code, 'OWNER_REVIEW_REQUIRED');
+
+  const ownerApprove = await call(`/api/admin/recovery-holds/${holdId}/approve`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(ownerApprove.response.status, 200);
+  const doneHold = await call(`/api/auth/recovery-hold/${holdId}/complete`, {
+    method: 'POST', cookie: admin1.cookie, body: {},
+  });
+  assert.equal(doneHold.response.status, 200);
+  assert.equal(doneHold.value.status, 'Completed');
+});
+
+test('Worker verifier SSRF guards, testnet contract enforcement, and deterministic HD address derivation', () => {
+  const { xpub } = makeTestXpubs();
+  assert.match(deriveDepositAddressForNetwork('Bitcoin (Native SegWit)', xpub, 0).address, /^bc1q/);
+  assert.match(deriveDepositAddressForNetwork('Zcash (Transparent)', xpub, 0).address, /^t1/);
+  assert.match(deriveDepositAddressForNetwork('Ethereum (ETH)', xpub, 0).address, /^0x[0-9a-f]{40}$/);
+  assert.match(deriveDepositAddressForNetwork('TRON (TRC-20)', xpub, 0).address, /^T[1-9A-HJ-NP-Za-km-z]{33}$/);
+
+  assert.throws(() => validateHttpsEndpoint('http://rpc.example.com', 'RPC'), /HTTPS/);
+  assert.throws(() => validateHttpsEndpoint('https://127.0.0.1/rpc', 'RPC'), /public HTTPS/);
+  assert.throws(() => validateHttpsEndpoint('https://169.254.169.254/latest', 'RPC'), /public HTTPS/);
+  assert.throws(() => validateHttpsEndpoint('https://user:pass@rpc.example.com', 'RPC'), /credentials/);
+  assert.throws(
+    () => resolveExpectedTokenContractForNetwork('Ethereum (ERC-20)', '0xdAC17F958D2ee523a2206206994597C13D831ec7', { ICO_NETWORK_MODE: 'testnet' }),
+    /TESTNET_TOKEN_CONTRACT_REQUIRED/,
+  );
+  assert.equal(
+    resolveExpectedTokenContractForNetwork('Ethereum (ERC-20)', '0xdAC17F958D2ee523a2206206994597C13D831ec7', {
+      ICO_NETWORK_MODE: 'testnet',
+      ETH_USDT_TESTNET_CONTRACT: '0x1111111111111111111111111111111111111111',
+    }),
+    '0x1111111111111111111111111111111111111111',
+  );
+});
+
+test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, peppered HMAC rotation, 80-bit codes, step-order enforcement, legacy blocking, lockout, and 48h hold', async () => {
+  env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
+  const now = Math.floor(Date.now() / 1000);
+  const recoveryAlphabet = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){3}$/;
+
+  // Seed invited investor
+  db.raw.prepare("INSERT INTO users(id,email,name,role,investor_id,status,disabled,created_at) VALUES('u-inv-strict','strict@example.test','Strict Investor','investor','inv-strict','invited',0,?)")
+    .run(now);
+  db.raw.prepare("INSERT INTO investors(id,user_id,name,email,wallet_address,preferred_network,registration_date) VALUES('inv-strict','u-inv-strict','Strict Investor','strict@example.test','0x1234567890123456789012345678901234567890','Ethereum (ERC-20)',?)")
+    .run(new Date().toISOString());
+
+  // 1) Password tokens rejected everywhere on BOTH spx.sphinxfnd.org and adm.sphinxfnd.org
+  const pwInvToken = await firebaseJwt({ uid: 'uid-pw-inv', email: 'strict@example.test', provider: 'password' });
+  for (const path of ['/api/auth/session', '/api/auth/investor/register/start', '/api/auth/investor/login/start']) {
+    const r = await call(path, { method: 'POST', authorization: pwInvToken, body: {} });
+    assert.equal(r.response.status, 401, `Expected password token rejected on ${path}`);
+  }
+  const pwHold = await call('/api/auth/investor/recovery-hold', {
+    method: 'POST', authorization: pwInvToken, body: { reason: 'Lost phone and codes' },
+  });
+  assert.equal(pwHold.response.status, 401);
+
+  // 2) Legacy session (auth_level='legacy') & unenrolled investor blocked from EVERY investor route
+  const legacyRaw = 'legacy-pre-upgrade-session-token';
+  const legacyHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(legacyRaw))).toString('base64');
+  db.raw.prepare("UPDATE users SET status='active', firebase_uid='uid-strict-google' WHERE id='u-inv-strict'").run();
+  db.raw.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at,auth_level,auth_method) VALUES(?,?,?,?, 'legacy', 'legacy')")
+    .run(legacyHash, 'u-inv-strict', now + 3600, now);
+  const legacyCookie = `spx_session=${legacyRaw}`;
+  for (const [method, path, body] of [
+    ['GET', '/api/auth/me'],
+    ['GET', '/api/portal'],
+    ['GET', '/api/investor/orders'],
+    ['POST', '/api/investor/orders/ORD-1/verify', { txHash: 'a'.repeat(64) }],
+    ['POST', '/api/quote', { stageId: 'public', network: 'Bitcoin (Native SegWit)', asset: 'BTC', amount: '0.001' }],
+    ['POST', '/api/payments', { stageId: 'public', chain: 'Ethereum (ERC-20)', asset: 'USDT', txHash: `0x${'a'.repeat(64)}`, senderWallet: '0x1234567890123456789012345678901234567890', usdtAmount: '100' }],
+    ['POST', '/api/investor/spif/challenge', { spifAddress: `SPIF ${'A'.repeat(64)}` }],
+    ['POST', '/api/investor/spif/verify', { challengeId: 'c1', signature: 'sig', publicKey: 'pk' }],
+    ['PATCH', '/api/investor/profile', { name: 'Hijack' }],
+    ['GET', '/api/claims'],
+    ['POST', '/api/support', { subject: 'Help', message: 'Test' }],
+  ]) {
+    const res = await call(path, { method, cookie: legacyCookie, body });
+    assert.equal(res.response.status, 401, `Legacy session must be rejected on ${method} ${path}`);
+  }
+
+  // Even if a session row has auth_level='google_passphrase_mfa', an unenrolled investor MUST still be rejected!
+  const spoofRaw = 'spoof-enrolled-less-token';
+  const spoofHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(spoofRaw))).toString('base64');
+  db.raw.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at,auth_level,auth_method) VALUES(?,?,?,?, 'google_passphrase_mfa', 'registration')")
+    .run(spoofHash, 'u-inv-strict', now + 3600, now);
+  const spoofMe = await call('/api/auth/me', { cookie: `spx_session=${spoofRaw}` });
+  assert.equal(spoofMe.response.status, 401);
+  db.raw.prepare('DELETE FROM sessions WHERE user_id=?').run('u-inv-strict');
+
+  // 3) Fail closed if AUTH_PEPPER is missing
+  const googleInvToken = await firebaseJwt({ uid: 'uid-strict-google', email: 'strict@example.test', provider: 'google.com' });
+  const savedPepper = env.AUTH_PEPPER;
+  delete env.AUTH_PEPPER;
+  const noPepper = await call('/api/auth/investor/register/start', { method: 'POST', authorization: googleInvToken, body: {} });
+  assert.equal(noPepper.response.status, 503);
+  assert.equal(noPepper.value.code, 'CONFIG_MISSING');
+  env.AUTH_PEPPER = savedPepper;
+
+  // 4) Skipped step before register/start rejected
+  const skipStart = await call('/api/auth/investor/register/passphrase/verify', { method: 'POST', body: { passphrase: 'a', downloaded: true } });
+  assert.equal(skipStart.response.status, 401);
+
+  // 5) Registration Step 1: Google Sign-In -> 128-bit passphrase shown ONCE (no spx_session issued)
+  const regStart = await call('/api/auth/investor/register/start', { method: 'POST', authorization: googleInvToken, body: {} });
+  assert.equal(regStart.response.status, 200, JSON.stringify(regStart.value));
+  assert.equal(regStart.response.headers.get('set-cookie')?.includes('spx_session='), false);
+  const regCookie = `inv_auth_flow=${regStart.response.headers.get('set-cookie')?.match(/inv_auth_flow=([^;,]+)/)?.[1]}`;
+  const passphrase = regStart.value.passphrase;
+  assert.equal(passphrase.trim().split(/\s+/).length, 12);
+
+  // Plaintext passphrase must NOT appear in D1
+  const flowRow = db.raw.prepare("SELECT passphrase_hash, passphrase_salt, passphrase_pepper_version FROM investor_auth_flows WHERE user_id='u-inv-strict'").get();
+  assert.equal(flowRow.passphrase_pepper_version, '1');
+  assert.ok(flowRow.passphrase_salt.length >= 16);
+  assert.ok(!flowRow.passphrase_hash.includes(passphrase.split(' ')[0]));
+
+  // Out-of-order steps rejected
+  assert.equal((await call('/api/auth/investor/register/totp/verify', { method: 'POST', cookie: regCookie, body: { code: '123456' } })).response.status, 409);
+  assert.equal((await call('/api/auth/investor/register/complete', { method: 'POST', cookie: regCookie, body: { downloaded: true, confirmed: true } })).response.status, 409);
+
+  // Missing download confirmation rejected
+  assert.equal((await call('/api/auth/investor/register/passphrase/verify', { method: 'POST', cookie: regCookie, body: { passphrase, downloaded: false } })).response.status, 400);
+  // Wrong passphrase re-entry rejected
+  assert.equal((await call('/api/auth/investor/register/passphrase/verify', { method: 'POST', cookie: regCookie, body: { passphrase: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', downloaded: true } })).response.status, 400);
+
+  // 6) Registration Step 2: valid re-entry + download ack -> TOTP secret (still no spx_session)
+  const regPass = await call('/api/auth/investor/register/passphrase/verify', { method: 'POST', cookie: regCookie, body: { passphrase, downloaded: true } });
+  assert.equal(regPass.response.status, 200, JSON.stringify(regPass.value));
+  assert.equal(Boolean(regPass.response.headers.get('set-cookie')?.includes('spx_session=')), false);
+  const invTotpSecret = regPass.value.secret;
+  // Repeat Step 2 rejected
+  assert.equal((await call('/api/auth/investor/register/passphrase/verify', { method: 'POST', cookie: regCookie, body: { passphrase, downloaded: true } })).response.status, 409);
+  // Skip Step 3 rejected
+  assert.equal((await call('/api/auth/investor/register/complete', { method: 'POST', cookie: regCookie, body: { downloaded: true, confirmed: true } })).response.status, 409);
+
+  // 7) Registration Step 3: valid 6-digit TOTP -> 10 × 80-bit recovery codes (still no spx_session)
+  const regTotp = await call('/api/auth/investor/register/totp/verify', { method: 'POST', cookie: regCookie, body: { code: await totpCode(invTotpSecret) } });
+  assert.equal(regTotp.response.status, 200, JSON.stringify(regTotp.value));
+  assert.equal(regTotp.value.entropyBits, 80);
+  assert.equal(regTotp.value.recoveryCodes.length, 10);
+  assert.equal(new Set(regTotp.value.recoveryCodes).size, 10);
+  for (const code of regTotp.value.recoveryCodes) assert.match(code, recoveryAlphabet);
+  const invCodes = regTotp.value.recoveryCodes;
+  // Repeat Step 3 rejected
+  assert.equal((await call('/api/auth/investor/register/totp/verify', { method: 'POST', cookie: regCookie, body: { code: await totpCode(invTotpSecret) } })).response.status, 409);
+  // Missing confirmation rejected
+  assert.equal((await call('/api/auth/investor/register/complete', { method: 'POST', cookie: regCookie, body: { downloaded: true, confirmed: false } })).response.status, 400);
+
+  // 8) Registration Step 4: confirm recovery codes -> issue spx_session with auth_level='google_passphrase_mfa'
+  const regDone = await call('/api/auth/investor/register/complete', { method: 'POST', cookie: regCookie, body: { downloaded: true, confirmed: true } });
+  assert.equal(regDone.response.status, 201, JSON.stringify(regDone.value));
+  assert.equal(regDone.value.authLevel, 'google_passphrase_mfa');
+  const regSessionCookie = `spx_session=${regDone.response.headers.get('set-cookie')?.match(/spx_session=([^;,]+)/)?.[1]}`;
+  assert.equal((await call('/api/auth/me', { cookie: regSessionCookie })).response.status, 200);
+  // Repeat Step 4 rejected
+  assert.equal((await call('/api/auth/investor/register/complete', { method: 'POST', cookie: regCookie, body: { downloaded: true, confirmed: true } })).response.status, 401);
+  // Re-register already enrolled account rejected (409)
+  assert.equal((await call('/api/auth/investor/register/start', { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 409);
+
+  // 9) Login out-of-order: recovery code CANNOT bypass passphrase step or substitute for passphrase
+  const login1 = await call('/api/auth/investor/login/start', { method: 'POST', authorization: googleInvToken, body: {} });
+  assert.equal(login1.response.status, 202);
+  assert.equal(login1.response.headers.get('set-cookie')?.includes('spx_session='), false);
+  const loginCookie = `inv_auth_flow=${login1.response.headers.get('set-cookie')?.match(/inv_auth_flow=([^;,]+)/)?.[1]}`;
+  assert.equal((await call('/api/auth/investor/login/mfa', { method: 'POST', cookie: loginCookie, body: { code: invCodes[0], mode: 'recovery' } })).response.status, 409);
+  assert.equal((await call('/api/auth/investor/login/passphrase', { method: 'POST', cookie: loginCookie, body: { passphrase: invCodes[0] } })).response.status, 401);
+
+  // 10) Pepper version rotation: login with pepper v1 while active is v2 -> succeeds & auto-rehashes passphrase to v2!
+  env.AUTH_PEPPER_PREVIOUS = savedPepper;
+  env.AUTH_PEPPER_PREVIOUS_VERSION = '1';
+  env.AUTH_PEPPER = 'rotated-secret-pepper-version-2-at-least-32-bytes-long!!';
+  env.AUTH_PEPPER_VERSION = '2';
+
+  const passOk = await call('/api/auth/investor/login/passphrase', { method: 'POST', cookie: loginCookie, body: { passphrase } });
+  assert.equal(passOk.response.status, 200, JSON.stringify(passOk.value));
+  assert.equal(Boolean(passOk.response.headers.get('set-cookie')?.includes('spx_session=')), false);
+  const rehashedRow = db.raw.prepare("SELECT passphrase_pepper_version FROM investor_auth_credentials WHERE user_id='u-inv-strict'").get();
+  assert.equal(rehashedRow.passphrase_pepper_version, '2');
+
+  // Use recovery code once to replace TOTP ONLY -> succeeds, then replay fails!
+  const mfaRec = await call('/api/auth/investor/login/mfa', { method: 'POST', cookie: loginCookie, body: { code: invCodes[0], mode: 'recovery' } });
+  assert.equal(mfaRec.response.status, 200, JSON.stringify(mfaRec.value));
+  assert.equal(mfaRec.value.authMethod, 'recovery_code');
+  assert.equal(mfaRec.value.recoveryCodesRemaining, 9);
+
+  // Attempt replay of SAME recovery code on a new login flow
+  const login2 = await call('/api/auth/investor/login/start', { method: 'POST', authorization: googleInvToken, body: {} });
+  const loginCookie2 = `inv_auth_flow=${login2.response.headers.get('set-cookie')?.match(/inv_auth_flow=([^;,]+)/)?.[1]}`;
+  assert.equal((await call('/api/auth/investor/login/passphrase', { method: 'POST', cookie: loginCookie2, body: { passphrase } })).response.status, 200);
+  const replayRec = await call('/api/auth/investor/login/mfa', { method: 'POST', cookie: loginCookie2, body: { code: invCodes[0], mode: 'recovery' } });
+  assert.equal(replayRec.response.status, 401);
+
+  // TOTP replay protection: same 30s counter cannot be reused
+  const credAfter = db.raw.prepare("SELECT last_totp_counter FROM investor_auth_credentials WHERE user_id='u-inv-strict'").get();
+  const usedCounterCode = await totpCode(invTotpSecret, credAfter.last_totp_counter * 30_000);
+  assert.equal((await call('/api/auth/investor/login/mfa', { method: 'POST', cookie: loginCookie2, body: { code: usedCounterCode, mode: 'totp' } })).response.status, 401);
+
+  // 11) Progressive lockout persisted in D1 (5th failed attempt locks account for 60s)
+  db.raw.prepare("UPDATE investor_auth_credentials SET failed_attempts=4, locked_until=0 WHERE user_id='u-inv-strict'").run();
+  const loginLock = await call('/api/auth/investor/login/start', { method: 'POST', authorization: googleInvToken, body: {} });
+  const lockCookie = `inv_auth_flow=${loginLock.response.headers.get('set-cookie')?.match(/inv_auth_flow=([^;,]+)/)?.[1]}`;
+  const triggerLock = await call('/api/auth/investor/login/passphrase', { method: 'POST', cookie: lockCookie, body: { passphrase: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' } });
+  assert.equal(triggerLock.response.status, 429);
+  assert.equal(triggerLock.value.code, 'ACCOUNT_LOCKED');
+  assert.equal((await call('/api/auth/investor/login/start', { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 429);
+
+  // 12) Admin 80-bit peppered recovery codes + safe revocation of legacy unpeppered codes without locking out owner
+  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  db.raw.prepare("INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)")
+    .run(await sha256(setupToken), 'foundersphinx@gmail.com', now + 3600, now);
+  const googleAdminToken = await firebaseJwt({ uid: 'uid-founder-audit', email: 'foundersphinx@gmail.com', provider: 'google.com' });
+  const admStart = await call('/api/auth/bootstrap-admin', { method: 'POST', host: 'adm.sphinxfnd.org', authorization: googleAdminToken, body: { setupToken } });
+  assert.equal(admStart.response.status, 200);
+  const admEnrollCookie = `admin_mfa_enrollment=${admStart.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1]}`;
+  const admAct = await call('/api/auth/admin/mfa/enroll/activate', { method: 'POST', host: 'adm.sphinxfnd.org', cookie: admEnrollCookie, body: { code: await totpCode(admStart.value.secret) } });
+  assert.equal(admAct.response.status, 200);
+  assert.equal(admAct.value.recoveryCodes.length, 10);
+  for (const code of admAct.value.recoveryCodes) assert.match(code, recoveryAlphabet);
+  const admSessionCookie = `admin_mfa_session=${admAct.response.headers.get('set-cookie')?.match(/admin_mfa_session=([^;,]+)/)?.[1]}; admin_mfa_csrf=${admAct.response.headers.get('set-cookie')?.match(/admin_mfa_csrf=([^;,]+)/)?.[1]}`;
+
+  // Simulate pre-existing legacy unpeppered admin recovery code row: MUST be rejected while TOTP still works
+  const admRow = db.raw.prepare("SELECT id FROM users WHERE email='foundersphinx@gmail.com'").get();
+  const legacyCodeHash = await sha256(`ico:${admRow.id}:LEGACY123456`);
+  db.raw.prepare("INSERT INTO admin_mfa_recovery_codes(code_hash,system,subject,used_at,created_at,pepper_version,salt,revoked_at) VALUES(?,'ico',?,NULL,?,NULL,NULL,NULL)")
+    .run(legacyCodeHash, admRow.id, now);
+  const admChall = await call('/api/auth/session', { method: 'POST', host: 'adm.sphinxfnd.org', authorization: googleAdminToken, body: {} });
+  const admChallCookie = `admin_mfa_challenge=${admChall.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1]}`;
+  assert.equal((await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'adm.sphinxfnd.org', cookie: admChallCookie, body: { code: 'LEGACY123456' } })).response.status, 401);
+
+  // Admin can regenerate 10 fresh 80-bit codes using a fresh TOTP code (owner NOT locked out)
+  const admCred = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=?").get(admRow.id);
+  const regenCounter = Math.max(Math.floor(Date.now() / 30_000), admCred.last_counter + 1);
+  const regen = await call('/api/auth/admin/mfa/recovery-codes/regenerate', {
+    method: 'POST', host: 'adm.sphinxfnd.org', cookie: admSessionCookie,
+    body: { code: await totpCode(admStart.value.secret, regenCounter * 30_000) },
+  });
+  assert.equal(regen.response.status, 200, JSON.stringify(regen.value));
+  assert.equal(regen.value.entropyBits, 80);
+  assert.equal(regen.value.recoveryCodes.length, 10);
+  for (const code of regen.value.recoveryCodes) assert.match(code, recoveryAlphabet);
+
+  // 13) Investor 48-hour lost-factor recovery hold: requires 48h + owner approval, then clears credentials forcing full re-enrollment
+  const holdReq = await call('/api/auth/investor/recovery-hold', { method: 'POST', authorization: googleInvToken, body: { reason: 'Lost phone and recovery codes' } });
+  assert.equal(holdReq.response.status, 201);
+  const holdId = holdReq.value.id;
+  assert.equal((await call(`/api/auth/investor/recovery-hold/${holdId}/complete`, { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 409);
+  db.raw.prepare('UPDATE recovery_holds SET unlock_after_ms=? WHERE id=?').run(Date.now() - 1000, holdId);
+  assert.equal((await call(`/api/auth/investor/recovery-hold/${holdId}/complete`, { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 409);
+  assert.equal((await call(`/api/admin/recovery-holds/${holdId}/approve`, { method: 'POST', host: 'adm.sphinxfnd.org', cookie: admSessionCookie, body: {} })).response.status, 200);
+  const holdDone = await call(`/api/auth/investor/recovery-hold/${holdId}/complete`, { method: 'POST', authorization: googleInvToken, body: {} });
+  assert.equal(holdDone.response.status, 200);
+  assert.equal(holdDone.value.reEnrollmentRequired, true);
+  // After completion, investor MUST complete full 4-step registration again!
+  const postHoldLogin = await call('/api/auth/session', { method: 'POST', authorization: googleInvToken, body: {} });
+  assert.equal(postHoldLogin.response.status, 403);
+  assert.equal(postHoldLogin.value.code, 'INVESTOR_ENROLLMENT_REQUIRED');
+});
+

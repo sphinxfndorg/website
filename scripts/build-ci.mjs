@@ -2,6 +2,8 @@ import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+import fs from 'node:fs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function run(command, args, cwd) {
@@ -10,7 +12,7 @@ function run(command, args, cwd) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-for (const app of ['main', 'ico-portal']) {
-  run('npm', ['ci', '--no-audit', '--no-fund'], path.join(root, app));
+if (fs.existsSync(path.join(root, 'package-lock.json'))) {
+  run('npm', ['ci', '--no-audit', '--no-fund'], root);
 }
 run('npm', ['run', 'build'], root);

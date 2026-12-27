@@ -1,109 +1,256 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { getRedirectResult, onAuthStateChanged, signInWithRedirect, signOut, User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
+import {
+  clearHardenedSessionToken,
+  setHardenedSessionToken,
+  subscribeHardenedSessionLost,
+} from '../lib/hardenedAuthSession';
+import {
+  hardenedAuthService,
+  type HardenedAuthStatus,
+} from '../services/hardenedAuthService';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'foundersphinx@gmail.com';
-interface BlogMfaSetup { secret: string; otpauthUrl: string; expiresIn: number }
 interface FirebaseAuthContextValue {
-  authReady: boolean; user: User | null; isAdmin: boolean; isBootstrappedAdmin: boolean;
-  adminChecking: boolean; authError: string | null; signInWithGoogle: () => Promise<void>;
-  signOutUser: () => Promise<void>; completeTotp: (code: string) => Promise<void>;
-  bootstrapPrimaryBlogAdmin: (setupToken: string) => Promise<BlogMfaSetup>;
-  refreshAdminAccess: () => Promise<void>;
-  beginTotpEnrollment: (setupToken: string) => Promise<BlogMfaSetup>;
-  activateTotpEnrollment: (code: string) => Promise<string[]>; clearAuthError: () => void;
+  authReady: boolean;
+  user: User | null;
+  hardenedReady: boolean;
+  hardenedStatus: HardenedAuthStatus | null;
+  isOwner: boolean;
+  authError: string | null;
+  authErrorCode: string | null;
+  clearAuthError: () => void;
+  refreshHardenedStatus: (overrideUser?: User | null) => Promise<void>;
+  setSessionUnlocked: (token: string) => Promise<void>;
+  signInWithGoogle: (loginHint?: string) => Promise<void>;
+  signInWithGoogleRedirect: (loginHint?: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
+  resendVerification: () => Promise<void>;
+  refreshVerification: () => Promise<boolean>;
+  lockSession: () => Promise<void>;
+  signOutUser: () => Promise<void>;
 }
+
 const FirebaseAuthContext = createContext<FirebaseAuthContextValue | null>(null);
 
-async function authenticatedRequest(path: string, current: User, body?: unknown) {
-  const token = await current.getIdToken();
-  const response = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
-    headers: { Authorization: `Bearer ${token}`, 'X-Portal-Request': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Unable to verify blog administrator access.');
-  return data;
+function getFirebaseErrorCode(err: unknown): string | null {
+  if (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
+    return err.code;
+  }
+  return null;
+}
+
+function configureGoogleProvider(loginHint?: string) {
+  const trimmedHint = loginHint?.trim();
+  googleProvider.setCustomParameters(
+    trimmedHint
+      ? { prompt: 'select_account', login_hint: trimmedHint }
+      : { prompt: 'select_account' }
+  );
 }
 
 export function FirebaseAuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [isBootstrappedAdmin, setIsBootstrappedAdmin] = useState(false);
-  const [adminChecking, setAdminChecking] = useState(false);
+  const [hardenedReady, setHardenedReady] = useState(false);
+  const [hardenedStatus, setHardenedStatus] = useState<HardenedAuthStatus | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
 
-  const checkAdmin = useCallback(async (current: User) => {
-    const data = await authenticatedRequest('/api/admin/blog/me', current);
-    setIsAdmin(data?.user?.uid === current.uid);
-    setIsBootstrappedAdmin(Boolean(data?.isPrimaryAdmin));
+  const clearAuthError = useCallback(() => {
     setAuthError(null);
+    setAuthErrorCode(null);
+  }, []);
+
+  const refreshHardenedStatus = useCallback(async (overrideUser?: User | null) => {
+    const target = overrideUser === undefined ? auth.currentUser : overrideUser;
+    if (!target || !target.emailVerified) {
+      setHardenedStatus(null);
+      setHardenedReady(true);
+      return;
+    }
+    try {
+      const status = await hardenedAuthService.getStatus(target);
+      setHardenedStatus(status);
+      setAuthError(null);
+      setAuthErrorCode(null);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to reach authentication service.');
+      setAuthErrorCode(null);
+      setHardenedStatus(null);
+    } finally {
+      setHardenedReady(true);
+    }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void getRedirectResult(auth).catch((err: unknown) => {
-      if (active) setAuthError(err instanceof Error ? err.message : 'Google sign-in could not be completed.');
+    return subscribeHardenedSessionLost(() => {
+      setHardenedStatus((prev) => (prev ? { ...prev, sessionValid: false } : null));
     });
-    return () => { active = false; };
   }, []);
 
   useEffect(() => {
     let active = true;
+    // Complete any pending Google sign-in redirect flow (used when popups are blocked).
+    void getRedirectResult(auth).catch((err: unknown) => {
+      if (!active) return;
+      const code = getFirebaseErrorCode(err);
+      setAuthErrorCode(code);
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in could not be completed.');
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (next) => {
       if (!active) return;
-      setUser(next); setIsAdmin(false); setIsBootstrappedAdmin(false); setAuthError(null);
-      if (!next || !next.emailVerified) { setAdminChecking(false); setAuthReady(true); return; }
-      setAdminChecking(true);
-      try { await checkAdmin(next); }
-      catch (err) { if (active) setAuthError(err instanceof Error ? err.message : 'Unable to verify administrator access.'); }
-      finally { if (active) { setAdminChecking(false); setAuthReady(true); } }
+      setUser(next);
+      if (next) {
+        setAuthError(null);
+        setAuthErrorCode(null);
+      }
+      if (!next) {
+        clearHardenedSessionToken();
+        setHardenedStatus(null);
+        setHardenedReady(true);
+        setAuthReady(true);
+        return;
+      }
+      setAuthReady(true);
+      if (!next.emailVerified) {
+        setHardenedStatus(null);
+        setHardenedReady(true);
+        return;
+      }
+      setHardenedReady(false);
+      await refreshHardenedStatus(next);
     });
-    return () => { active = false; unsubscribe(); };
-  }, [checkAdmin]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [refreshHardenedStatus]);
 
-  const signInWithGoogle = async () => {
-    setAuthError(null);
-    try { await signInWithRedirect(auth, googleProvider); }
-    catch (err) { setAuthError(err instanceof Error ? err.message : 'Unable to start Google sign-in.'); }
+  const setSessionUnlocked = async (token: string) => {
+    setHardenedSessionToken(token);
+    await refreshHardenedStatus();
   };
-  const completeTotp = async (code: string) => {
-    if (!user) throw new Error('Sign in with Google first.');
-    await authenticatedRequest('/api/admin/blog/mfa/verify', user, { code });
-    await checkAdmin(user);
-  };
-  const bootstrapPrimaryBlogAdmin = async (setupToken: string) => {
-    if (!user) throw new Error('Sign in with Google first.');
-    return await authenticatedRequest('/api/admin/blog/bootstrap-primary', user, { setupToken }) as BlogMfaSetup;
-  };
-  const refreshAdminAccess = async () => {
-    if (!user) throw new Error('Sign in with Google first.');
-    await checkAdmin(user);
-  };
-  const beginTotpEnrollment = async (setupToken: string) => {
-    if (!user) throw new Error('Sign in with Google first.');
-    return await authenticatedRequest('/api/admin/blog/mfa/enroll/start', user, { setupToken }) as BlogMfaSetup;
-  };
-  const activateTotpEnrollment = async (code: string) => {
-    if (!user) throw new Error('Sign in with Google first.');
-    const result = await authenticatedRequest('/api/admin/blog/mfa/enroll/activate', user, { code }) as { recoveryCodes: string[] };
-    return result.recoveryCodes;
-  };
-  const signOutUser = async () => {
-    setAuthError(null);
-    if (user) {
-      try { await fetch('/api/admin/blog/mfa/logout', { method: 'POST', credentials: 'same-origin', headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'X-Portal-Request': '1', 'X-CSRF-Token': decodeURIComponent(document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith('admin_mfa_csrf='))?.slice('admin_mfa_csrf='.length) || '') } }); } catch { /* local sign-out still revokes the client session */ }
+
+  const signInWithGoogleRedirect = async (loginHint?: string) => {
+    clearAuthError();
+    configureGoogleProvider(loginHint);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      setAuthErrorCode(getFirebaseErrorCode(err));
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in could not be completed.');
     }
+  };
+
+  const signInWithGoogle = async (loginHint?: string) => {
+    clearAuthError();
+    configureGoogleProvider(loginHint);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthErrorCode(getFirebaseErrorCode(redirectErr) ?? code);
+          setAuthError(
+            redirectErr instanceof Error
+              ? redirectErr.message
+              : 'Google sign-in could not be completed.'
+          );
+          return;
+        }
+      }
+      setAuthErrorCode(code);
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in could not be completed.');
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    clearAuthError();
+    await sendPasswordResetEmail(auth, email.trim());
+  };
+
+  const resendVerification = async () => {
+    if (!auth.currentUser) return;
+    await sendEmailVerification(auth.currentUser);
+  };
+
+  const refreshVerification = async () => {
+    if (!auth.currentUser) return false;
+    await reload(auth.currentUser);
+    const verified = auth.currentUser.emailVerified;
+    if (verified) {
+      await auth.currentUser.getIdToken(true);
+      await refreshHardenedStatus(auth.currentUser);
+    }
+    return verified;
+  };
+
+  const lockSession = async () => {
+    const current = auth.currentUser;
+    if (current) {
+      try {
+        await hardenedAuthService.logout(current);
+      } catch {
+        // Always clear local memory token
+      }
+    }
+    clearHardenedSessionToken();
+    setHardenedStatus((prev) => (prev ? { ...prev, sessionValid: false } : null));
+  };
+
+  const signOutUser = async () => {
+    await lockSession();
     await signOut(auth);
   };
 
-  return <FirebaseAuthContext.Provider value={{ authReady, user, isAdmin, isBootstrappedAdmin, adminChecking, authError, signInWithGoogle, signOutUser, completeTotp, bootstrapPrimaryBlogAdmin, refreshAdminAccess, beginTotpEnrollment, activateTotpEnrollment, clearAuthError: () => setAuthError(null) }}>{children}</FirebaseAuthContext.Provider>;
+  return (
+    <FirebaseAuthContext.Provider
+      value={{
+        authReady,
+        user,
+        hardenedReady,
+        hardenedStatus,
+        isOwner: Boolean(hardenedStatus?.isOwner),
+        authError,
+        authErrorCode,
+        clearAuthError,
+        refreshHardenedStatus,
+        setSessionUnlocked,
+        signInWithGoogle,
+        signInWithGoogleRedirect,
+        resetPassword,
+        resendVerification,
+        refreshVerification,
+        lockSession,
+        signOutUser,
+      }}
+    >
+      {children}
+    </FirebaseAuthContext.Provider>
+  );
 }
 
 export function useFirebaseAuth() {
-  const context = useContext(FirebaseAuthContext);
-  if (!context) throw new Error('useFirebaseAuth must be used within a FirebaseAuthProvider');
-  return context;
+  const ctx = useContext(FirebaseAuthContext);
+  if (!ctx) throw new Error('useFirebaseAuth must be used inside FirebaseAuthProvider');
+  return ctx;
 }

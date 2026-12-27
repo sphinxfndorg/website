@@ -16,6 +16,8 @@ export function AdminTreasuryPage() {
   const [walletInput, setWalletInput] = useState('');
   const [contractInput, setContractInput] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const inflowsByNetwork = useMemo(() => {
     const map = new Map<BlockchainNetwork, string>();
@@ -37,14 +39,31 @@ export function AdminTreasuryPage() {
     setEditingNetwork(net);
     setWalletInput(info.address);
     setContractInput(info.contractAddress);
+    setErrorMsg('');
+    setSavedMsg('');
   };
 
   const saveEdit = async () => {
-    if (!editingNetwork || !walletInput.trim()) return;
-    const result = await updateNetworkWallet(editingNetwork, walletInput.trim(), contractInput.trim());
-    if (!result.ok) { setSavedMsg(result.error || 'Unable to update treasury wallet.'); return; }
-    setSavedMsg(`Updated server-configured treasury wallet for ${editingNetwork}.`);
-    setEditingNetwork(null); window.setTimeout(() => setSavedMsg(''), 3000);
+    if (!editingNetwork) return;
+    setErrorMsg('');
+    setSavedMsg('');
+    if (!walletInput.trim()) {
+      setErrorMsg('Enter a valid receiving wallet address.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await updateNetworkWallet(editingNetwork, walletInput.trim(), contractInput.trim());
+      if (!result.ok) {
+        setErrorMsg(result.error || 'Unable to update treasury wallet.');
+        return;
+      }
+      setSavedMsg(`Updated server-configured treasury wallet for ${editingNetwork}.`);
+      setEditingNetwork(null);
+      window.setTimeout(() => setSavedMsg(''), 3000);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -64,8 +83,14 @@ export function AdminTreasuryPage() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/25 p-3.5 text-xs text-rose-300">
+          {errorMsg}
+        </div>
+      )}
+
       {savedMsg && (
-        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3.5 flex items-center gap-2 text-xs text-emerald-300">
+        <div role="status" className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3.5 flex items-center gap-2 text-xs text-emerald-300">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{savedMsg}</span>
         </div>
@@ -121,10 +146,11 @@ export function AdminTreasuryPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={saveEdit}
-                      className="px-3 py-1.5 rounded-md bg-violet-600 text-white font-medium"
+                      disabled={busy}
+                      onClick={() => void saveEdit()}
+                      className="px-3 py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-medium"
                     >
-                      Save Address
+                      {busy ? 'Saving…' : 'Save Address'}
                     </button>
                   </div>
                 </div>
@@ -133,15 +159,19 @@ export function AdminTreasuryPage() {
                   <div>
                     <div className="text-slate-400 mb-1">Receiving Wallet Address</div>
                     <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                      <code className="font-mono text-slate-200 truncate">{item.address}</code>
-                      <CopyButton value={item.address} compact />
+                      <code className={`font-mono truncate ${item.address?.trim() ? 'text-slate-200' : 'text-amber-300'}`}>
+                        {item.address?.trim() || 'Not yet available'}
+                      </code>
+                      {item.address?.trim() ? <CopyButton value={item.address} compact /> : null}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-400 mb-1">USDT Contract</div>
                     <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                      <code className="font-mono text-slate-400 truncate">{item.contractAddress}</code>
-                      <CopyButton value={item.contractAddress} compact />
+                      <code className={`font-mono truncate ${item.contractAddress?.trim() ? 'text-slate-400' : 'text-amber-300'}`}>
+                        {item.contractAddress?.trim() || 'Not yet available'}
+                      </code>
+                      {item.contractAddress?.trim() ? <CopyButton value={item.contractAddress} compact /> : null}
                     </div>
                   </div>
                   <div className="flex items-center justify-between pt-1">
