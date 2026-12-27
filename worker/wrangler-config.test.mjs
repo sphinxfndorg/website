@@ -12,11 +12,14 @@ test('staging uses its own Worker, closed payment flag, host, assets, and isolat
   assert.equal(staging.vars.PAYMENTS_ENABLED, 'false');
   assert.equal(staging.vars.SPIF_SITE_DOMAIN, 'investor-staging.sphinxfnd.org');
   assert.equal(staging.vars.PORTAL_ORIGIN, 'https://investor-staging.sphinxfnd.org');
+  assert.equal(staging.vars.AUTH_PEPPER_VERSION, '1');
   assert.deepEqual(staging.d1_databases.map(({ binding }) => binding), ['DB']);
   assert.equal(staging.d1_databases[0].database_name, 'sphinx-ico-portal-staging');
   assert.equal(staging.d1_databases[0].database_id, '7f8f3f0d-72c7-4152-b71b-219fbe4576d0');
   assert.notEqual(staging.d1_databases[0].database_id, config.d1_databases[0].database_id);
   assert.ok(staging.routes.some((route) => route.pattern === 'investor-staging.sphinxfnd.org' && route.custom_domain));
+  assert.ok(staging.routes.some((route) => route.pattern === 'spx-staging.sphinxfnd.org' && route.custom_domain));
+  assert.ok(staging.routes.some((route) => route.pattern === 'adm-staging.sphinxfnd.org' && route.custom_domain));
 });
 
 test('production domain and production D1 remain separate from staging configuration', () => {
@@ -24,5 +27,7 @@ test('production domain and production D1 remain separate from staging configura
   assert.equal(config.vars.SPIF_SITE_DOMAIN, 'investor.sphinxfnd.org');
   assert.equal(config.vars.PAYMENTS_ENABLED, 'false');
   assert.equal(config.d1_databases[0].database_name, 'sphinx-ico-portal');
+  assert.ok(config.routes.some((route) => route.pattern === 'spx.sphinxfnd.org' && route.custom_domain));
+  assert.ok(config.routes.some((route) => route.pattern === 'adm.sphinxfnd.org' && route.custom_domain));
   assert.equal(config.env.staging.d1_databases[0].database_name === config.d1_databases[0].database_name, false);
 });

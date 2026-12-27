@@ -6,6 +6,8 @@ test('legacy SPX and admin hosts redirect to the new hosts while preserving path
   const cases = [
     ['spx.sphinxfnd.org', 'investor.sphinxfnd.org'],
     ['adm.sphinxfnd.org', 'treasury.sphinxfnd.org'],
+    ['spx-staging.sphinxfnd.org', 'investor-staging.sphinxfnd.org'],
+    ['adm-staging.sphinxfnd.org', 'treasury-staging.sphinxfnd.org'],
   ];
 
   for (const [legacyHost, newHost] of cases) {

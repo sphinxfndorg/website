@@ -385,6 +385,8 @@ async function handleRequest(request, env, ctx) {
     const legacyHostRedirects = {
       'spx.sphinxfnd.org': 'investor.sphinxfnd.org',
       'adm.sphinxfnd.org': 'treasury.sphinxfnd.org',
+      'spx-staging.sphinxfnd.org': 'investor-staging.sphinxfnd.org',
+      'adm-staging.sphinxfnd.org': 'treasury-staging.sphinxfnd.org',
     };
     const redirectHost = legacyHostRedirects[url.hostname.toLowerCase()];
     if (redirectHost) {
