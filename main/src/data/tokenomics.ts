@@ -1,5 +1,6 @@
 export interface GenesisAllocationItem {
   category: string;
+  spxAmount: number;
   spxFormatted: string;
   percentOfGenesis: string;
   percentOfMax: string;
@@ -32,12 +33,16 @@ export const SPX_TOKENOMICS = {
   baseUnit: 'nSPX (nano SPX)',
   baseConversion: '1 SPX = 1e18 nSPX',
   denominations: 'nSPX · gSPX · SPX',
+  maxSupply: 0,
   maxSupplyFormatted: 'To be announced',
+  genesisSupply: 0,
   genesisSupplyFormatted: 'To be announced',
   genesisPercentOfMax: 'To be announced',
+  postGenesisMiningSupply: 0,
   postGenesisMiningFormatted: 'To be announced',
   postGenesisPercentOfMax: 'To be announced',
-  postGenesisEmissionSummary: 'Post-genesis supply and emission details: To be announced.',
+  postGenesisEmissionSummary:
+    'Supply details are to be announced after confirmation.',
   icoStatus: 'Planned — Announced When Testnet Milestone Is Reached',
   saleActive: false,
   utilities: [
@@ -78,6 +83,7 @@ export const SPX_TOKENOMICS = {
 export const GENESIS_ALLOCATIONS: GenesisAllocationItem[] = [
   {
     category: 'SPHINX Foundation',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
@@ -86,38 +92,43 @@ export const GENESIS_ALLOCATIONS: GenesisAllocationItem[] = [
   },
   {
     category: 'Development Fund',
-    spxFormatted: 'To be announced',
-    percentOfGenesis: 'To be announced',
-    percentOfMax: 'To be announced',
-    allocationStatus: 'Pending owner batch breakdown',
-    notes: 'Module-based protocol engineering, audits, and SDK maintenance.',
-  },
-  {
-    category: 'Public ICO Pool',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
     allocationStatus: 'To be announced',
-    notes: 'Final allocation details: To be announced.',
+    notes: 'Module-based protocol engineering, audits, and SDK maintenance.',
   },
   {
-    category: 'Co-Founders (4)',
+    category: 'Public ICO Pool',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
-    allocationStatus: 'Pending owner batch breakdown',
+    allocationStatus: 'To be announced',
+    notes: 'Public allocation details are to be announced after confirmation.',
+  },
+  {
+    category: 'Co-Founders (4)',
+    spxAmount: 0,
+    spxFormatted: 'To be announced',
+    percentOfGenesis: 'To be announced',
+    percentOfMax: 'To be announced',
+    allocationStatus: 'To be announced',
     notes: 'Subject to 4-year vesting with 12-month cliff.',
   },
   {
     category: 'Contributors',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
-    allocationStatus: 'Pending owner batch breakdown',
+    allocationStatus: 'To be announced',
     notes: 'Core engineering and research contributors.',
   },
   {
     category: 'Community Airdrops',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
@@ -126,18 +137,20 @@ export const GENESIS_ALLOCATIONS: GenesisAllocationItem[] = [
   },
   {
     category: 'Campaigns',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
-    allocationStatus: 'Pending owner batch breakdown',
+    allocationStatus: 'To be announced',
     notes: 'Ecosystem outreach and developer initiatives.',
   },
   {
     category: 'Founder (Lead)',
+    spxAmount: 0,
     spxFormatted: 'To be announced',
     percentOfGenesis: 'To be announced',
     percentOfMax: 'To be announced',
-    allocationStatus: 'Pending owner batch breakdown',
+    allocationStatus: 'To be announced',
     notes: 'Subject to 4-year vesting with 12-month cliff.',
   },
 ];

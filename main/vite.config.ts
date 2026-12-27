@@ -8,7 +8,7 @@ export default defineConfig(({mode}) => {
   const buildEnv = loadEnv(mode, process.cwd(), '');
   const appCheckSiteKey = buildEnv.VITE_FIREBASE_APPCHECK_SITE_KEY?.trim();
   if (mode === 'production' && (!appCheckSiteKey || /^(?:\$\{|YOUR_|REPLACE_)/i.test(appCheckSiteKey))) {
-    console.warn('[AI Studio] VITE_FIREBASE_APPCHECK_SITE_KEY is not set; building without Firebase App Check.');
+    console.warn('[App Check] VITE_FIREBASE_APPCHECK_SITE_KEY is not set; building without Firebase App Check.');
   }
 
   return {
@@ -49,7 +49,7 @@ export default defineConfig(({mode}) => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // HMR is disabled via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.

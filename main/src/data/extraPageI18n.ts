@@ -195,12 +195,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: 'Kampanye',
     'Founder (Lead)': 'Pendiri (Utama)',
     'Pending owner batch breakdown': 'Menunggu rincian batch pemilik',
+    'sale status to be announced (Community Distribution)': '0% Terjual (Distribusi Komunitas)',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       'Dikhususkan untuk riset sumber terbuka, hibah, dan pengelolaan jangka panjang.',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       'Rekayasa protokol modular, audit keamanan, dan pemeliharaan SDK.',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final To be announced seller split awaits owner confirmation.':
+      'Pool ICO Publik Genesis awal; pembagian penjual To be announced menunggu konfirmasi pemilik.',
     'Subject to 4-year vesting with 12-month cliff.':
       'Tunduk pada vesting 4 tahun dengan cliff 12 bulan.',
     'Core engineering and research contributors.':
@@ -215,12 +216,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: '生态活动',
     'Founder (Lead)': '首席创始人',
     'Pending owner batch breakdown': '待所有者确认批次细分',
+    'sale status to be announced (Community Distribution)': '0% 已售（社区分发）',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       '专用于开源研究、资助计划与长期生态托管。',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       '模块化协议工程开发、安全审计与 SDK 维护。',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final To be announced seller split awaits owner confirmation.':
+      '原始创世公开 ICO 池；最终 To be announced 卖方分配待所有者确认。',
     'Subject to 4-year vesting with 12-month cliff.':
       '适用 4 年归属期与 12 个月悬崖期。',
     'Core engineering and research contributors.': '核心工程与研究贡献者。',
@@ -233,12 +235,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: 'Campañas',
     'Founder (Lead)': 'Fundador (Principal)',
     'Pending owner batch breakdown': 'Pendiente de desglose del propietario',
+    'sale status to be announced (Community Distribution)': '0% Vendido (Distribución comunitaria)',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       'Dedicado a investigación abierta, subvenciones y custodia a largo plazo.',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       'Ingeniería modular del protocolo, auditorías y mantenimiento del SDK.',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final To be announced seller split awaits owner confirmation.':
+      'Fondo ICO público génesis original; el reparto To be announced espera confirmación del propietario.',
     'Subject to 4-year vesting with 12-month cliff.':
       'Sujeto a vesting de 4 años con cliff de 12 meses.',
     'Core engineering and research contributors.':
@@ -253,12 +256,13 @@ export const GENESIS_EXTRA_I18N: Record<LanguageCode, Record<string, string>> = 
     Campaigns: 'Campagnes',
     'Founder (Lead)': 'Fondateur (Principal)',
     'Pending owner batch breakdown': 'En attente de répartition du propriétaire',
+    'sale status to be announced (Community Distribution)': '0 % Vendu (Distribution communautaire)',
     'Dedicated to open-source research, grants, and long-term stewardship.':
       'Dédié à la recherche open-source, aux subventions et à la gouvernance à long terme.',
     'Module-based protocol engineering, audits, and SDK maintenance.':
       'Ingénierie modulaire du protocole, audits et maintenance du SDK.',
-    'Final allocation details: To be announced.':
-      'Allocation details: To be announced.',
+    'Original Genesis Public ICO Pool; final To be announced seller split awaits owner confirmation.':
+      'Réserve ICO publique genèse d’origine ; la répartition To be announced attend confirmation.',
     'Subject to 4-year vesting with 12-month cliff.':
       'Soumis à un vesting de 4 ans avec falaise de 12 mois.',
     'Core engineering and research contributors.':

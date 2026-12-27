@@ -247,7 +247,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparency',
     transTitle: 'Allocation & Licensing Commitments',
     transBody:
-      'The Foundation allocation, sale status, and Genesis supply figures: To be announced. Core codebases are released under the permissive MIT License.',
+      'The Foundation allocation details will be announced after confirmation. Core codebases are released under the permissive MIT License.',
   },
   id: {
     metaTitle: 'Sphinx Foundation | Infrastruktur Terbuka & Tata Kelola',
@@ -268,7 +268,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparansi',
     transTitle: 'Komitmen Alokasi & Lisensi',
     transBody:
-      'Rincian alokasi Foundation, status penjualan, dan suplai Genesis: To be announced. Basis kode inti dirilis di bawah Lisensi MIT permisif.',
+      'Rincian alokasi Foundation akan diumumkan setelah dikonfirmasi. Basis kode inti dirilis di bawah Lisensi MIT permisif.',
   },
   zh: {
     metaTitle: 'Sphinx 基金会 | 开放基础设施与治理',
@@ -286,7 +286,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: '透明度',
     transTitle: '分配与开源许可承诺',
     transBody:
-      '基金会分配、销售状态与创世供应量：To be announced。核心代码库均按 MIT 许可发布。',
+      '基金会分配详情将在确认后公布。核心代码库按 MIT 许可发布。',
   },
   es: {
     metaTitle: 'Sphinx Foundation | Infraestructura Abierta y Gobernanza',
@@ -307,7 +307,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparencia',
     transTitle: 'Compromisos de Asignación y Licencia',
     transBody:
-      'La asignación de la Fundación, el estado de venta y el suministro génesis: To be announced. El núcleo se publica bajo licencia MIT.',
+      'Los detalles de asignación de la Fundación se anunciarán después de su confirmación. El núcleo se publica bajo licencia MIT.',
   },
   fr: {
     metaTitle: 'Fondation Sphinx | Infrastructure Ouverte & Gouvernance',
@@ -328,7 +328,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparence',
     transTitle: 'Engagements d’Allocation et de Licence',
     transBody:
-      'L’allocation Fondation, le statut de vente et l’offre genèse : To be announced. Le cœur est publié sous licence MIT.',
+      'Les détails d’allocation de la Fondation seront annoncés après confirmation. Le cœur est publié sous licence MIT.',
   },
 };
 

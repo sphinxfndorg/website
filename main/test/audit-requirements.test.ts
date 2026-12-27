@@ -149,7 +149,7 @@ test('Item 1: Auth accounts, encrypted TOTP, passkeys, sessions, key bindings, a
     let out2 = '';
     try {
       out1 = execFileSync(
-        path.join(repoRoot, 'main/node_modules/.bin/tsx'),
+        path.join(repoRoot, 'node_modules/.bin/tsx'),
         [writeFile],
         {
           cwd: path.join(repoRoot, 'main'),
@@ -169,7 +169,7 @@ test('Item 1: Auth accounts, encrypted TOTP, passkeys, sessions, key bindings, a
 
       const { token } = JSON.parse(out1.trim()) as { token: string };
       out2 = execFileSync(
-        path.join(repoRoot, 'main/node_modules/.bin/tsx'),
+        path.join(repoRoot, 'node_modules/.bin/tsx'),
         [readFile],
         {
           cwd: path.join(repoRoot, 'main'),
@@ -202,7 +202,7 @@ test('Item 1: Auth accounts, encrypted TOTP, passkeys, sessions, key bindings, a
     let prodFailedClosed = false;
     try {
       execFileSync(
-        path.join(repoRoot, 'main/node_modules/.bin/tsx'),
+        path.join(repoRoot, 'node_modules/.bin/tsx'),
         ['-e', `import { encryptDataKey } from './server/crypto/keyWrapper.js'; encryptDataKey('test');`],
         {
           cwd: path.join(repoRoot, 'main'),
@@ -251,7 +251,7 @@ test('Item 4: Tampered persisted Open batch with blank seller pools is forced Pa
     };
     fs.writeFileSync(path.join(tmpDir, 'ico-ledger.json'), JSON.stringify(ledger), 'utf8');
     const out = execFileSync(
-      path.join(repoRoot, 'main/node_modules/.bin/tsx'),
+      path.join(repoRoot, 'node_modules/.bin/tsx'),
       ['-e', `import { getIcoState } from './server/ico/icoStore.js'; process.stdout.write(JSON.stringify(getIcoState().batches.map(b => ({ id: b.id, status: b.status, enabled: b.enabled }))));`],
       {
         cwd: path.join(repoRoot, 'main'),

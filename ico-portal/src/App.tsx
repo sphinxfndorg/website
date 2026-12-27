@@ -29,6 +29,7 @@ import { portalAuth } from './services/auth';
 import { portalRequest } from './services/portalApi';
 import { AccountLinkPage } from './pages/auth/AccountLinkPage';
 import { getSafeReturnPath } from './utils/portalLinks';
+import { PortalNavbar } from './components/layout/PortalNavbar';
 
 const ADMIN_HOSTS = new Set(['treasury.sphinxfnd.org', 'treasury-staging.sphinxfnd.org']);
 
@@ -41,13 +42,13 @@ function PortalRouter() {
 
   useEffect(() => {
     if (!adminHost) return;
-    document.title = 'SPX Administration Portal | Sphinx Foundation';
+    document.title = 'Treasury Access | Sphinx Protocol';
     const description = document.querySelector('meta[name="description"]');
     description?.setAttribute('content', 'Secure administrator sign-in for the Sphinx Foundation SPX portal. Authorized administrators must complete authenticator verification.');
     const ogTitle = document.querySelector('meta[property="og:title"]');
-    ogTitle?.setAttribute('content', 'SPX Administration Portal | Sphinx Foundation');
+    ogTitle?.setAttribute('content', 'Treasury Access | Sphinx Protocol');
     const ogDescription = document.querySelector('meta[property="og:description"]');
-    ogDescription?.setAttribute('content', 'Secure administrator sign-in for the Sphinx Foundation SPX portal.');
+    ogDescription?.setAttribute('content', 'Secure treasury administrator sign-in for Sphinx Protocol.');
   }, [adminHost]);
 
   useEffect(() => {
@@ -212,6 +213,7 @@ export default function App() {
   const basename = isPortalPath ? portalPrefix : '/';
   return (
     <BrowserRouter basename={basename}>
+      <PortalNavbar />
       <PortalRouter />
     </BrowserRouter>
   );

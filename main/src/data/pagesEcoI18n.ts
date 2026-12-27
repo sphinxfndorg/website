@@ -512,7 +512,8 @@ export interface SpxPageTranslation {
 export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   en: {
     metaTitle: 'SPX Coin Economics & Utility | Sphinx Protocol',
-    metaDescription: 'SPX supply and allocation details: To be announced.',
+    metaDescription:
+      'SPX supply and genesis allocation details will be announced after confirmation.',
     eyebrow: 'Native Protocol Asset',
     title: 'SPX Coin Economics & Utility Specification',
     subtitle:
@@ -522,10 +523,10 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     genesisSupplyLabel: 'Genesis Supply',
     ofMaxSupply: 'of Max Supply',
     postGenesisLabel: 'Post-Genesis Mining',
-    over10Years: 'over 10+ years',
+    over10Years: 'To be announced',
     baseUnitLabel: 'Base Unit',
     tableTitle: 'Complete Genesis Supply Allocation',
-    tableSubtitle: 'SPX genesis allocation details: To be announced.',
+    tableSubtitle: 'To be announced',
     tableTotal: 'To be announced',
     cols: {
       category: 'Category',
@@ -535,7 +536,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Allocation Status',
       notes: 'Notes',
     },
-    emissionSummary: 'SPX post-genesis supply and emission details: To be announced.',
+    emissionSummary: 'To be announced',
     roundsHeading: 'Planned Pre-Mainnet Allocation Rounds',
     roundsIntro:
       'Documented funding rounds aligned with protocol milestones. No public coin sale is active today; inquiries for institutional or early rounds are handled solely via',
@@ -564,7 +565,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   id: {
     metaTitle: 'Tokenomik & Utilitas Koin SPX | Sphinx Protocol',
-    metaDescription: 'Rincian suplai dan alokasi SPX: To be announced.',
+    metaDescription:
+      'Rincian suplai dan alokasi genesis SPX akan diumumkan setelah dikonfirmasi.',
     eyebrow: 'Aset Protokol Asli',
     title: 'Spesifikasi Tokenomik & Utilitas SPX',
     subtitle:
@@ -574,10 +576,10 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     genesisSupplyLabel: 'Suplai Genesis',
     ofMaxSupply: 'dari Suplai Maks',
     postGenesisLabel: 'Penambangan Pasca-Genesis',
-    over10Years: 'selama 10+ tahun',
+    over10Years: 'To be announced',
     baseUnitLabel: 'Unit Dasar',
     tableTitle: 'Alokasi Lengkap Suplai Genesis',
-    tableSubtitle: 'Rincian alokasi SPX genesis: To be announced.',
+    tableSubtitle: 'To be announced',
     tableTotal: 'To be announced',
     cols: {
       category: 'Kategori',
@@ -587,7 +589,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Status Alokasi',
       notes: 'Catatan',
     },
-    emissionSummary: 'Rincian suplai dan emisi pasca-genesis SPX: To be announced.',
+    emissionSummary: 'To be announced',
     roundsHeading: 'Putaran Alokasi Pra-Mainnet Terencana',
     roundsIntro:
       'Putaran pendanaan terdokumentasi yang selaras dengan tonggak protokol. Tidak ada penjualan publik aktif saat ini; pertanyaan putaran awal/institusional hanya ditangani melalui',
@@ -647,7 +649,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   zh: {
     metaTitle: 'SPX 代币经济与效用 | Sphinx Protocol',
-    metaDescription: 'SPX 供应量与分配详情：To be announced。',
+    metaDescription: 'SPX 最大供应量与创世分配详情将在确认后公布。',
     eyebrow: '原生协议资产',
     title: 'SPX 代币经济学与效用规范',
     subtitle: 'SPX 是规划中的 Sphinx Chain 原生效用币。当前没有任何公开募资在进行，原生 SPX 仅在主网创世后分发。',
@@ -656,10 +658,10 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     genesisSupplyLabel: '创世供应量',
     ofMaxSupply: '占最大总量',
     postGenesisLabel: '创世后挖矿产出',
-    over10Years: '跨越 10 年以上',
+    over10Years: '待公布',
     baseUnitLabel: '基本单位',
     tableTitle: '完整创世供应分配表',
-    tableSubtitle: 'SPX 创世分配详情：To be announced。',
+    tableSubtitle: 'To be announced',
     tableTotal: 'To be announced',
     cols: {
       category: '类别',
@@ -669,7 +671,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: '分配状态',
       notes: '说明',
     },
-    emissionSummary: 'SPX 创世后供应量与排放详情：To be announced。',
+    emissionSummary: 'To be announced',
     roundsHeading: '规划中的主网前分配轮次',
     roundsIntro: '与协议里程碑一致的文档化融资轮次。当前未开启任何公开销售；机构或早期轮次咨询仅通过以下官方邮箱受理：',
     roundLabels: {
@@ -708,7 +710,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   es: {
     metaTitle: 'Tokenomics y Utilidad de SPX | Sphinx Protocol',
-    metaDescription: 'Detalles de suministro y asignación de SPX: To be announced.',
+    metaDescription:
+      'Especificaciones oficiales de SPX: suministro máximo To be announced, génesis To be announced, vesting y utilidad.',
     eyebrow: 'Activo Nativo del Protocolo',
     title: 'Especificación de Tokenomics y Utilidad SPX',
     subtitle:
@@ -718,10 +721,10 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     genesisSupplyLabel: 'Suministro Génesis',
     ofMaxSupply: 'del Suministro Máx.',
     postGenesisLabel: 'Minería Post-Génesis',
-    over10Years: 'durante 10+ años',
+    over10Years: 'To be announced',
     baseUnitLabel: 'Unidad Base',
     tableTitle: 'Asignación Completa de Suministro Génesis',
-    tableSubtitle: 'Detalles de asignación génesis de SPX: To be announced.',
+    tableSubtitle: 'To be announced',
     tableTotal: 'To be announced',
     cols: {
       category: 'Categoría',
@@ -731,7 +734,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Estado de Asignación',
       notes: 'Notas',
     },
-    emissionSummary: 'Detalles de suministro y emisión post-génesis de SPX: To be announced.',
+    emissionSummary: 'To be announced',
     roundsHeading: 'Rondas Planificadas Pre-Mainnet',
     roundsIntro:
       'Rondas documentadas alineadas con hitos del protocolo. Hoy no hay venta pública activa; consultas institucionales exclusivamente vía',
@@ -771,7 +774,8 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
   },
   fr: {
     metaTitle: 'Tokenomics & Utilité SPX | Sphinx Protocol',
-    metaDescription: 'Détails de l’offre et de la répartition SPX : To be announced.',
+    metaDescription:
+      'Les détails de l’offre SPX et de l’allocation de genèse seront publiés après confirmation.',
     eyebrow: 'Actif Natif du Protocole',
     title: 'Tokenomics & Spécification d’Utilité SPX',
     subtitle:
@@ -781,10 +785,10 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
     genesisSupplyLabel: 'Offre Genèse',
     ofMaxSupply: 'de l’Offre Max',
     postGenesisLabel: 'Minage Post-Genèse',
-    over10Years: 'sur 10+ ans',
+    over10Years: 'To be announced',
     baseUnitLabel: 'Unité de Base',
     tableTitle: 'Répartition Complète de l’Offre Genèse',
-    tableSubtitle: 'Détails de l’allocation SPX à la genèse : To be announced.',
+    tableSubtitle: 'To be announced',
     tableTotal: 'To be announced',
     cols: {
       category: 'Catégorie',
@@ -794,7 +798,7 @@ export const SPX_PAGE_I18N: Record<LanguageCode, SpxPageTranslation> = {
       status: 'Statut d’Allocation',
       notes: 'Notes',
     },
-    emissionSummary: 'Détails de l’offre et de l’émission post-genèse SPX : To be announced.',
+    emissionSummary: 'To be announced',
     roundsHeading: 'Phases d’Allocation Pré-Mainnet Prévues',
     roundsIntro:
       'Tours de financement documentés alignés sur les jalons du protocole. Aucune vente publique n’est ouverte ; demandes institutionnelles uniquement via',

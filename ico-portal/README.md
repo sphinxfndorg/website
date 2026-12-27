@@ -29,12 +29,11 @@ This document describes the investor and administrator portals as currently impl
 
 - **Investor portal (production Worker + D1):** `https://investor.sphinxfnd.org/login`
 - **Admin portal (production Worker + D1):** `https://treasury.sphinxfnd.org/login`
-- **Blog editor studio (production Worker + D1):** `https://sphinxfnd.org/admin/blog`
 - **Dev/preview dashboards (Express, disabled in prod):** `main/src/components/ico/InvestorIcoDashboard.tsx` & `OwnerIcoDashboard.tsx`
 
 ## Registration & Login Enforcement (Worker vs. Express)
 
-- **Google sign-in:** Enforced (`google.com` only) on **`investor.sphinxfnd.org`**, `treasury.sphinxfnd.org`, and Blog CMS. Firebase `password` tokens are rejected everywhere (`401`).
+- **Google sign-in:** Enforced (`google.com` only) on **`investor.sphinxfnd.org`**, `treasury.sphinxfnd.org`, and the retained Worker blog-admin APIs. Firebase `password` tokens are rejected everywhere (`401`).
 - **128-bit passphrase + `.txt` download + re-entry:** **Yes on the Worker** (`POST /api/auth/investor/register/start` and `/register/passphrase/verify` via `@scure/bip39` 128 CSPRNG bits; shown once, server-checked re-entry, `.txt` download acknowledgment flag).
 - **Google Authenticator (TOTP) & 10 recovery codes:** **Yes for both investors and admins.** No investor session is issued until all steps pass (`sessions.auth_level = 'google_passphrase_mfa'` + enrolled `investor_auth_credentials`). Recovery codes replace **TOTP only**. Migration `0007` deletes legacy sessions and revokes old unpeppered admin recovery codes without locking out the owner (TOTP stays active + owner can regenerate fresh codes in **Admin Settings**).
 - **CSPRNG & entropy per recovery code:** Worker codes (`XXXX-XXXX-XXXX-XXXX`, fixed 16 chars, 32-char unbiased alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, no case-folding/stripping) have **`80.00 bits` exact** entropy. Express codes (`XXXX-XXXX-XXXX`) have **`60.00 bits` exact**.

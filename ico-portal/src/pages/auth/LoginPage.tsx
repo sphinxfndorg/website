@@ -1,4 +1,4 @@
-import { ArrowUpRight, ExternalLink, Lock, ShieldCheck, User } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Lock, User, UserRoundPlus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -9,7 +9,6 @@ import {
   InvestorAuthWizard,
   type InvestorWizardMode,
 } from '../../components/auth/InvestorAuthWizard';
-import { SpxLogo } from '../../components/common/SpxLogo';
 import { portalAuth, type PortalUser } from '../../services/auth';
 import {
   beginGoogleSignIn,
@@ -23,8 +22,6 @@ import { PortalApiError } from '../../services/portalApi';
 import { useSpxStore } from '../../store/useSpxStore';
 import { getSafeReturnPath } from '../../utils/portalLinks';
 
-const SIPS0003_URL = 'https://github.com/sphinx-core/sips/tree/main/.github/workflows/sips0003';
-
 export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -37,11 +34,6 @@ export function LoginPage() {
   const isBootstrapParam = searchParams.get('bootstrap') === '1';
   const isEnrollParam = searchParams.get('enroll') === '1';
 
-  const [audience, setAudience] = useState<'investor' | 'admin'>(
-    isAdminHost || searchParams.get('admin') === '1' || isBootstrapParam || isEnrollParam
-      ? 'admin'
-      : 'investor'
-  );
   const [mfaCode, setMfaCode] = useState('');
   const [pendingAdmin, setPendingAdmin] = useState<PortalUser | null>(null);
   const [setupRequested, setSetupRequested] = useState(isBootstrapParam || isEnrollParam);
@@ -105,7 +97,6 @@ export function LoginPage() {
       }
     } catch (cause) {
       if (cause instanceof PortalApiError && cause.code === 'mfa_enrollment_required') {
-        setAudience('admin');
         setSetupMode('enroll');
         setSetupRequested(true);
         setSetupAuth({ idToken, email: userEmail });
@@ -114,7 +105,6 @@ export function LoginPage() {
         return;
       }
       if (cause instanceof PortalApiError && cause.code === 'INVESTOR_ENROLLMENT_REQUIRED') {
-        setAudience('investor');
         setInvestorWizard({ mode: 'register', idToken, email: userEmail });
         setError('');
         setNotice('Complete your one-time 128-bit passphrase, Google Authenticator, and recovery code setup.');
@@ -178,13 +168,12 @@ export function LoginPage() {
     }
   };
 
-  const activeAdmin = isAdminHost || audience === 'admin';
+  const activeAdmin = isAdminHost;
   const showSetupWizard = activeAdmin && setupRequested && Boolean(setupAuth);
 
   const startAdminSetup = async () => {
     setError('');
     setNotice('');
-    setAudience('admin');
     setSetupRequested(true);
     if (firebaseAuth.currentUser) {
       setBusy(true);
@@ -202,77 +191,33 @@ export function LoginPage() {
   };
 
   return (
-    <main className="relative isolate min-h-screen flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100">
+    <main className="relative isolate min-h-[calc(100vh-72px)] flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
       <div aria-hidden="true" className="bg-protocol-grid pointer-events-none absolute inset-0 opacity-60" />
 
-      <div className="relative w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-slate-800/90 bg-[#0d1018] shadow-2xl overflow-hidden">
-        {/* Left Calm Summary */}
-        <section className="lg:col-span-5 p-8 sm:p-10 bg-[#0a0d14] border-b lg:border-b-0 lg:border-r border-slate-800/80 flex flex-col justify-between gap-8">
-          <div className="space-y-8">
-            <SpxLogo />
+      <div className="relative w-full max-w-[1280px] grid grid-cols-1 lg:grid-cols-12 rounded-[28px] border border-slate-800/90 bg-[#0d1018] shadow-2xl overflow-hidden">
+        <section className="lg:col-span-5 min-h-[540px] bg-[#151a27] p-8 sm:p-10 lg:p-12 flex flex-col justify-between gap-10">
+          <div className="space-y-10">
             <div className="space-y-3">
-              <p className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan-300">
-                <ShieldCheck className="w-4 h-4" />
-                <span>{activeAdmin ? 'Administrator Portal' : 'Investor Portal'}</span>
-              </p>
-              <h1 className="font-display text-3xl font-semibold leading-tight text-white">
-                {activeAdmin ? 'Manage the SPX Portal.' : 'Google + Passphrase + MFA.'}
-              </h1>
-              <p className="text-sm leading-relaxed text-slate-400">
-                {activeAdmin
-                  ? 'Authorized administrator accounts verify identity via Google Sign-In followed by Google Authenticator or an 80-bit recovery code.'
-                  : 'Investor access requires Google Sign-In, a server-generated 128-bit 12-word passphrase, and Google Authenticator. Password tokens are rejected.'}
-              </p>
+              <p className="text-sm tracking-wide text-cyan-300">{activeAdmin ? 'Treasury Access' : 'Account Access'}</p>
+              <h1 className="font-display text-4xl font-semibold leading-tight text-white">{activeAdmin ? 'Sign In to Treasury' : 'Sign In to Your Account'}</h1>
             </div>
+            <ol className="divide-y divide-slate-700/70 border-y border-slate-700/70">
+              {(activeAdmin
+                ? ['Verify your identity using your authorized Google account.', 'Confirm sign-in with Google Authenticator or a single-use recovery code.', 'Administrator sessions expire automatically after 30 minutes.']
+                : ['Verify your identity using your Google account.', 'Unlock with your SIPS-0003 phrase + authenticator or a single-use recovery code.', 'Investor sessions expire automatically after 30 minutes.']
+              ).map((step, index) => <li key={step} className="flex gap-5 py-5 text-sm leading-6 text-slate-300 sm:text-base"><span className="font-mono text-cyan-300">0{index + 1}</span><span>{step}</span></li>)}
+            </ol>
           </div>
-
-          <a
-            href={SIPS0003_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs text-cyan-300 hover:underline"
-          >
-            <span>Sphinx SIPS-0003 Passphrase Standard</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+          {!activeAdmin && <a href="https://github.com/sphinx-core/sips/tree/main/.github/workflows/sips0003" target="_blank" rel="noreferrer" className="text-sm text-slate-400 underline decoration-slate-600 underline-offset-4">SIPS-0003 Specification <ArrowRight className="ml-1 inline h-4 w-4" /></a>}
+          {activeAdmin && <p className="text-sm text-slate-400">Treasury access is restricted to authorized administrators.</p>}
         </section>
 
         {/* Right Clean Form */}
-        <section className="lg:col-span-7 p-8 sm:p-10 space-y-6 flex flex-col justify-center">
+        <section className="lg:col-span-7 min-h-[540px] p-8 sm:p-10 lg:p-12 space-y-6 flex flex-col justify-center">
           {!isAdminHost && !pendingAdmin && !showSetupWizard && !investorWizard && (
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg border border-slate-800 bg-[#070a10]">
-              <button
-                type="button"
-                onClick={() => {
-                  setAudience('investor');
-                  setError('');
-                  setNotice('');
-                }}
-                className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                  audience === 'investor'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>Investor</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAudience('admin');
-                  setError('');
-                  setNotice('');
-                }}
-                className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                  audience === 'admin'
-                    ? 'bg-slate-800 text-cyan-300'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Admin</span>
-              </button>
+            <div className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-[#151a27] p-1.5">
+              <Link to="/login" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0d1018] py-3 text-sm font-medium text-white"><User className="h-4 w-4" />User Access</Link>
+              <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium text-slate-400 hover:text-white"><UserRoundPlus className="h-4 w-4" />Register</Link>
             </div>
           )}
 
@@ -290,12 +235,12 @@ export function LoginPage() {
                       ? 'Verify Google for admin setup'
                       : activeAdmin
                         ? 'Administrator sign in'
-                        : 'Sign in with Google'}
+                        : 'Welcome back'}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
               {investorWizard
                 ? investorWizard.mode === 'register'
-                  ? 'Download your passphrase, connect Google Authenticator, and save 10 recovery codes.'
+                  ? 'Save your server-generated 12-word passphrase, connect Google Authenticator, and save 10 single-use recovery codes.'
                   : 'Enter your 12-word passphrase, then your authenticator or single-use recovery code.'
                 : showSetupWizard
                   ? 'Activate TOTP MFA and save your 10 single-use 80-bit recovery codes.'
@@ -304,7 +249,7 @@ export function LoginPage() {
                     : activeAdmin && setupRequested
                       ? 'Sign in with your authorized Google account (foundersphinx@gmail.com) to begin MFA setup.'
                       : activeAdmin
-                        ? 'Use your authorized Google account.'
+                        ? 'Sign in with your authorized Google account, then confirm with Google Authenticator.'
                         : 'Password sign-in is disabled. Only Google Sign-In is accepted.'}
             </p>
           </div>
@@ -395,10 +340,9 @@ export function LoginPage() {
               </button>
 
               <div className="rounded-lg border border-slate-800 bg-[#080b12] px-4 py-3 text-xs text-slate-400 leading-relaxed">
-                Password sign-in is disabled. Access requires Google identity verification, your
-                server-generated <span className="text-cyan-300">SIPS-0003</span> 12-word
-                passphrase, and Google Authenticator (a recovery code replaces the authenticator
-                step only).
+                Password sign-in is disabled. {activeAdmin
+                  ? 'Treasury access requires an authorized Google account and Google Authenticator. A single-use recovery code can replace the authenticator step.'
+                  : <>Investor access requires Google identity verification, your server-generated <span className="text-cyan-300">SIPS-0003</span> 12-word passphrase, and Google Authenticator. One of your 10 single-use recovery codes can replace the authenticator step.</>}
               </div>
 
               {error && (
@@ -424,7 +368,7 @@ export function LoginPage() {
                   to="/register"
                   className="text-cyan-300 font-medium hover:underline"
                 >
-                  New investor setup
+                  New here? Register
                 </Link>
               )}
             </div>

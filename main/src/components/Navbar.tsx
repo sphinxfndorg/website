@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Check, ChevronDown, ExternalLink, Globe, Menu, Moon, Sun, X } from 'lucide-react';
-import { SPHINX_BRAND, SPHINX_LINKS } from '../config/brand';
+import { investorPortalLoginUrl, SPHINX_BRAND, SPHINX_LINKS } from '../config/brand';
 import { useTheme } from '../context/ThemeContext';
 import { LANGUAGE_OPTIONS, useLanguage } from '../context/LanguageContext';
 import { MAIN_NAV_DROPDOWNS, type NavDropdownId } from '../data/navigation';
@@ -233,12 +233,12 @@ export function Navbar() {
             {t.nav.explorer}
           </Link>
 
-          <Link
-            to="/login"
+          <a
+            href={investorPortalLoginUrl()}
             className="hidden sm:inline-flex items-center px-3.5 py-1.5 text-sm font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950 hover:opacity-90 whitespace-nowrap shrink-0 transition-opacity"
           >
             {t.nav.signIn}
-          </Link>
+          </a>
 
           {/* Language Selector */}
           <div className="relative hidden sm:block">
@@ -338,12 +338,12 @@ export function Navbar() {
             >
               {t.nav.community}
             </Link>
-            <Link
-              to="/login"
+            <a
+              href={investorPortalLoginUrl()}
               className="min-h-[44px] flex items-center text-sm font-semibold text-[var(--accent-cyan)]"
             >
               {t.nav.signIn}
-            </Link>
+            </a>
           </div>
 
           <div className="pt-4 mt-3 border-t border-[var(--border-subtle)]">

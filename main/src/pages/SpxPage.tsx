@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { SPHINX_LINKS } from '../config/brand';
+import { investorPortalLoginUrl } from '../config/brand';
 import {
   GENESIS_ALLOCATIONS,
   PLANNED_FUNDING_ROUNDS,
@@ -39,7 +39,7 @@ export function SpxPage() {
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <a
-              href={SPHINX_LINKS.portal}
+              href={investorPortalLoginUrl()}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950 hover:opacity-90 transition-opacity"
@@ -67,7 +67,7 @@ export function SpxPage() {
                 {copy.maxSupplyLabel}
               </p>
               <p className="font-mono text-xl font-bold text-[var(--text-primary)] tabular-nums">
-                {SPX_TOKENOMICS.maxSupplyFormatted}
+                To be announced
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
@@ -75,10 +75,10 @@ export function SpxPage() {
                 {copy.genesisSupplyLabel}
               </p>
               <p className="font-mono text-xl font-bold text-[var(--accent-cyan)] tabular-nums">
-                {SPX_TOKENOMICS.genesisSupplyFormatted}
+                To be announced
               </p>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                {SPX_TOKENOMICS.genesisPercentOfMax} {copy.ofMaxSupply}
+                To be announced
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
@@ -86,10 +86,10 @@ export function SpxPage() {
                 {copy.postGenesisLabel}
               </p>
               <p className="font-mono text-xl font-bold text-[var(--text-primary)] tabular-nums">
-                {SPX_TOKENOMICS.postGenesisMiningFormatted}
+                To be announced
               </p>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                {SPX_TOKENOMICS.postGenesisPercentOfMax} {copy.over10Years}
+                To be announced
               </p>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
@@ -113,7 +113,7 @@ export function SpxPage() {
                 <p className="text-xs text-[var(--text-muted)] mt-1">{copy.tableSubtitle}</p>
               </div>
               <span className="font-mono text-xs text-[var(--accent-cyan)] tabular-nums">
-                {copy.tableTotal}
+                To be announced
               </span>
             </div>
 
@@ -139,16 +139,16 @@ export function SpxPage() {
                         {gMap[row.category] || eMap[row.category] || row.category}
                       </td>
                       <td className="py-3.5 px-5 text-right font-mono tabular-nums text-[var(--text-primary)] whitespace-nowrap">
-                        {row.spxFormatted}
+                        To be announced
                       </td>
                       <td className="py-3.5 px-5 text-right font-mono tabular-nums text-[var(--accent-cyan)]">
-                        {row.percentOfGenesis}
+                        To be announced
                       </td>
                       <td className="py-3.5 px-5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        {row.percentOfMax}
+                        To be announced
                       </td>
                       <td className="py-3.5 px-5 text-xs text-[var(--text-secondary)]">
-                        {gMap[row.allocationStatus] || eMap[row.allocationStatus] || row.allocationStatus}
+                        To be announced
                       </td>
                       <td className="py-3.5 px-5 text-xs text-[var(--text-muted)]">
                         {eMap[row.notes] || row.notes}
@@ -160,7 +160,7 @@ export function SpxPage() {
               </table>
             </div>
             <div className="px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-xs text-[var(--text-secondary)]">
-              {copy.emissionSummary}
+              To be announced. Supply and allocation details will be published after confirmation.
             </div>
           </div>
 
@@ -202,7 +202,7 @@ export function SpxPage() {
                         {copy.roundLabels.allocation}
                       </dt>
                       <dd className="text-[var(--text-primary)] font-medium mt-0.5">
-                        {locRound?.allocationSpx || round.allocationSpx}
+                        To be announced
                       </dd>
                     </div>
                     <div>
@@ -210,7 +210,7 @@ export function SpxPage() {
                         {copy.roundLabels.price}
                       </dt>
                       <dd className="text-[var(--text-secondary)] mt-0.5">
-                        {locRound?.pricePerSpx || round.pricePerSpx}
+                        To be announced
                       </dd>
                     </div>
                     <div>
@@ -218,7 +218,7 @@ export function SpxPage() {
                         {copy.roundLabels.minimum}
                       </dt>
                       <dd className="text-[var(--text-secondary)] mt-0.5">
-                        {locRound?.minimumParticipation || round.minimumParticipation}
+                        To be announced
                       </dd>
                     </div>
                     <div>

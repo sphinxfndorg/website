@@ -222,35 +222,6 @@ export interface TranslationStrings {
     notFoundBody: string;
     backToBlog: string;
   };
-  auth: {
-    userPortal: string;
-    adminPortal: string;
-    signIn: string;
-    register: string;
-    welcomeBack: string;
-    createAccount: string;
-    continueGoogle: string;
-    forgotPassword: string;
-    backToSignIn: string;
-    stepOf: string;
-    step1Title: string;
-    step2Title: string;
-    step3Title: string;
-    downloadPassphraseBtn: string;
-    downloadPassphraseDone: string;
-    passphraseWarning: string;
-    passphraseChecklist: string;
-    downloadCodesBtn: string;
-    downloadCodesDone: string;
-    codesWarning: string;
-    codesChecklist: string;
-    continueToTotp: string;
-    verifyAndGenCodes: string;
-    enterPortal: string;
-    regeneratePhrase: string;
-    signOut: string;
-    wordlistLabel: string;
-  };
 }
 
 const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
@@ -477,39 +448,6 @@ const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
       notFoundBody: 'The requested briefing could not be found in the repository.',
       backToBlog: 'Back to Blog',
     },
-    auth: {
-      userPortal: 'User Access',
-      adminPortal: 'Owner / Admin',
-      signIn: 'Sign In',
-      register: 'Register',
-      welcomeBack: 'Welcome back',
-      createAccount: 'Create your account',
-      continueGoogle: 'Continue with Google',
-      forgotPassword: 'Forgot password?',
-      backToSignIn: 'Back to sign in',
-      stepOf: 'Account Security Setup · Step {step} of 3',
-      step1Title: 'Save Your SIPS-0003 Passphrase',
-      step2Title: 'Link Google Authenticator',
-      step3Title: 'Download Recovery Codes',
-      downloadPassphraseBtn: 'Download Passphrase (.txt)',
-      downloadPassphraseDone: 'Downloaded sphinx-recovery-phrase.txt',
-      passphraseWarning:
-        'Important: Download this 12-word SIPS-0003 passphrase as a .txt file and store it offline. It is shown only once and cannot be recovered by the server.',
-      passphraseChecklist:
-        'I have manually downloaded sphinx-recovery-phrase.txt and saved it safely offline.',
-      downloadCodesBtn: 'Download Recovery Codes (.txt)',
-      downloadCodesDone: 'Downloaded sphinx-recovery-codes.txt',
-      codesWarning:
-        'Important: Save all 8 single-use recovery codes as a .txt file now. They are required if you lose your authenticator app or passphrase and will never be displayed again.',
-      codesChecklist:
-        'I have manually downloaded sphinx-recovery-codes.txt and stored it safely offline.',
-      continueToTotp: 'Continue to Google Authenticator',
-      verifyAndGenCodes: 'Verify & Generate Recovery Codes',
-      enterPortal: 'Enter Portal',
-      regeneratePhrase: 'Regenerate server phrase',
-      signOut: 'Sign out',
-      wordlistLabel: 'Wordlist:',
-    },
   },
   id: {
     nav: {
@@ -734,39 +672,6 @@ const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
       notFoundBody: 'Artikel yang Anda cari tidak ditemukan di dalam repositori.',
       backToBlog: 'Kembali ke Blog',
     },
-    auth: {
-      userPortal: 'Akses Pengguna',
-      adminPortal: 'Pemilik / Admin',
-      signIn: 'Masuk',
-      register: 'Daftar',
-      welcomeBack: 'Selamat datang kembali',
-      createAccount: 'Buat akun Anda',
-      continueGoogle: 'Lanjutkan dengan Google',
-      forgotPassword: 'Lupa kata sandi?',
-      backToSignIn: 'Kembali ke halaman masuk',
-      stepOf: 'Pengaturan Keamanan Akun · Langkah {step} dari 3',
-      step1Title: 'Simpan Frasa Sandi SIPS-0003',
-      step2Title: 'Hubungkan Google Authenticator',
-      step3Title: 'Unduh Kode Pemulihan',
-      downloadPassphraseBtn: 'Unduh Frasa Sandi (.txt)',
-      downloadPassphraseDone: 'Berhasil diunduh: sphinx-recovery-phrase.txt',
-      passphraseWarning:
-        'Penting: Unduh 12 kata frasa sandi SIPS-0003 ini dalam format .txt dan simpan secara offline. Frasa ini hanya ditampilkan sekali dan tidak dapat dipulihkan oleh server.',
-      passphraseChecklist:
-        'Saya sudah mengunduh file sphinx-recovery-phrase.txt secara manual dan menyimpannya dengan aman secara offline.',
-      downloadCodesBtn: 'Unduh Kode Pemulihan (.txt)',
-      downloadCodesDone: 'Berhasil diunduh: sphinx-recovery-codes.txt',
-      codesWarning:
-        'Penting: Simpan semua 8 kode pemulihan sekali pakai ini dalam file .txt sekarang. Kode ini diperlukan jika Anda kehilangan aplikasi autentikator atau frasa sandi.',
-      codesChecklist:
-        'Saya sudah mengunduh file sphinx-recovery-codes.txt secara manual dan menyimpannya dengan aman secara offline.',
-      continueToTotp: 'Lanjutkan ke Google Authenticator',
-      verifyAndGenCodes: 'Verifikasi & Buat Kode Pemulihan',
-      enterPortal: 'Masuk ke Portal',
-      regeneratePhrase: 'Buat ulang frasa dari server',
-      signOut: 'Keluar',
-      wordlistLabel: 'Daftar kata:',
-    },
   },
   zh: {
     nav: {
@@ -974,35 +879,6 @@ const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
       notFoundTitle: '未找到文章',
       notFoundBody: '代码库中未找到请求的简报文章。',
       backToBlog: '返回博客',
-    },
-    auth: {
-      userPortal: '用户入口',
-      adminPortal: '所有者 / 管理员',
-      signIn: '登录',
-      register: '注册',
-      welcomeBack: '欢迎回来',
-      createAccount: '创建您的账户',
-      continueGoogle: '使用 Google 继续',
-      forgotPassword: '忘记密码？',
-      backToSignIn: '返回登录',
-      stepOf: '账户安全设置 · 第 {step} 步（共 3 步）',
-      step1Title: '保存 SIPS-0003 助记词',
-      step2Title: '绑定 Google 验证器',
-      step3Title: '下载恢复码',
-      downloadPassphraseBtn: '下载助记词 (.txt)',
-      downloadPassphraseDone: '已下载 sphinx-recovery-phrase.txt',
-      passphraseWarning: '重要提示：请将此 12 词 SIPS-0003 助记词下载为 .txt 并离线保存。它仅显示一次，服务器无法找回。',
-      passphraseChecklist: '我已手动下载 sphinx-recovery-phrase.txt 并已安全离线保存。',
-      downloadCodesBtn: '下载恢复码 (.txt)',
-      downloadCodesDone: '已下载 sphinx-recovery-codes.txt',
-      codesWarning: '重要提示：请立即将这 8 个一次性恢复码下载为 .txt 文件。丢失验证器或助记词时需要用到它们。',
-      codesChecklist: '我已手动下载 sphinx-recovery-codes.txt 并已安全离线保存。',
-      continueToTotp: '继续绑定 Google 验证器',
-      verifyAndGenCodes: '验证并生成恢复码',
-      enterPortal: '进入门户',
-      regeneratePhrase: '由服务器重新生成',
-      signOut: '退出登录',
-      wordlistLabel: '词库：',
     },
   },
   es: {
@@ -1216,35 +1092,6 @@ const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
       notFoundBody: 'El informe solicitado no existe en el repositorio.',
       backToBlog: 'Volver al blog',
     },
-    auth: {
-      userPortal: 'Acceso usuario',
-      adminPortal: 'Propietario / Admin',
-      signIn: 'Iniciar sesión',
-      register: 'Registrarse',
-      welcomeBack: 'Bienvenido de nuevo',
-      createAccount: 'Crea tu cuenta',
-      continueGoogle: 'Continuar con Google',
-      forgotPassword: '¿Olvidaste tu contraseña?',
-      backToSignIn: 'Volver a iniciar sesión',
-      stepOf: 'Configuración de seguridad · Paso {step} de 3',
-      step1Title: 'Guarda tu frase SIPS-0003',
-      step2Title: 'Vincula Google Authenticator',
-      step3Title: 'Descarga tus códigos de recuperación',
-      downloadPassphraseBtn: 'Descargar frase (.txt)',
-      downloadPassphraseDone: 'Descargado: sphinx-recovery-phrase.txt',
-      passphraseWarning: 'Importante: Descarga esta frase SIPS-0003 de 12 palabras en .txt y guárdala sin conexión. Solo se muestra una vez.',
-      passphraseChecklist: 'He descargado manualmente sphinx-recovery-phrase.txt y lo guardé sin conexión.',
-      downloadCodesBtn: 'Descargar códigos (.txt)',
-      downloadCodesDone: 'Descargado: sphinx-recovery-codes.txt',
-      codesWarning: 'Importante: Guarda los 8 códigos de recuperación de un solo uso en .txt ahora. No se mostrarán de nuevo.',
-      codesChecklist: 'He descargado manualmente sphinx-recovery-codes.txt y lo guardé de forma segura.',
-      continueToTotp: 'Continuar a Google Authenticator',
-      verifyAndGenCodes: 'Verificar y generar códigos',
-      enterPortal: 'Entrar al portal',
-      regeneratePhrase: 'Regenerar frase del servidor',
-      signOut: 'Cerrar sesión',
-      wordlistLabel: 'Lista de palabras:',
-    },
   },
   fr: {
     nav: {
@@ -1456,35 +1303,6 @@ const TRANSLATIONS: Record<LanguageCode, TranslationStrings> = {
       notFoundTitle: 'Article introuvable',
       notFoundBody: 'La note demandée est introuvable dans le dépôt.',
       backToBlog: 'Retour au blog',
-    },
-    auth: {
-      userPortal: 'Accès utilisateur',
-      adminPortal: 'Propriétaire / Admin',
-      signIn: 'Connexion',
-      register: 'Inscription',
-      welcomeBack: 'Bon retour',
-      createAccount: 'Créer votre compte',
-      continueGoogle: 'Continuer avec Google',
-      forgotPassword: 'Mot de passe oublié ?',
-      backToSignIn: 'Retour à la connexion',
-      stepOf: 'Sécurité du compte · Étape {step} sur 3',
-      step1Title: 'Sauvegarder la phrase SIPS-0003',
-      step2Title: 'Lier Google Authenticator',
-      step3Title: 'Télécharger les codes de récupération',
-      downloadPassphraseBtn: 'Télécharger la phrase (.txt)',
-      downloadPassphraseDone: 'Téléchargé : sphinx-recovery-phrase.txt',
-      passphraseWarning: 'Important : Téléchargez cette phrase SIPS-0003 de 12 mots en .txt et conservez-la hors ligne. Elle n’est affichée qu’une seule fois.',
-      passphraseChecklist: 'J’ai téléchargé manuellement sphinx-recovery-phrase.txt et je l’ai enregistré hors ligne.',
-      downloadCodesBtn: 'Télécharger les codes (.txt)',
-      downloadCodesDone: 'Téléchargé : sphinx-recovery-codes.txt',
-      codesWarning: 'Important : Téléchargez ces 8 codes à usage unique en .txt maintenant. Ils ne seront plus affichés.',
-      codesChecklist: 'J’ai téléchargé manuellement sphinx-recovery-codes.txt et je l’ai stocké en lieu sûr.',
-      continueToTotp: 'Continuer vers Google Authenticator',
-      verifyAndGenCodes: 'Vérifier et générer les codes',
-      enterPortal: 'Entrer dans le portail',
-      regeneratePhrase: 'Régénérer la phrase serveur',
-      signOut: 'Déconnexion',
-      wordlistLabel: 'Liste de mots :',
     },
   },
 };

@@ -29,7 +29,7 @@ export function AppShell({ children }: AppShellProps) {
           <span>{realPaymentsEnabled
             ? 'Payments enabled · send only the configured USDT asset and submit the transaction for manual review.'
             : 'Payments are closed. Do not send funds or submit a payment.'}</span>
-          <span className="font-mono text-slate-500">SPX ICO Portal</span>
+          <span className="font-mono text-slate-500">Sphinx Protocol</span>
         </div>
 
         <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">

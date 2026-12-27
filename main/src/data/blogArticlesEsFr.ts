@@ -74,25 +74,25 @@ Clave Pública SPHINCS+
     {
       heading: 'Arquitectura de suministro: límite fijo y emisión prolongada',
       paragraphs: [
-        'SPX es la moneda de utilidad nativa de Sphinx Chain, con un suministro máximo estricto de To be announced y precisión base To be announced = 10^18 nSPX (nano SPX), mostrada en denominaciones nSPX, gSPX y SPX. En Mainnet Genesis se inicializan To be announced (To be announced del suministro máximo) en reservas documentadas de protocolo, fundación, colaboradores y comunidad.',
-        'Los restantes To be announced (To be announced del máximo) se reservan para emisión post-génesis durante más de 10 años, distribuidos progresivamente a validadores y participantes del ecosistema con una reducción similar al halving cada dos años. No se contempla acuñación arbitraria fuera de la curva determinista.',
+        'SPX es la moneda de utilidad nativa de Sphinx Chain. El suministro máximo y la asignación génesis se anunciarán más adelante. Su unidad base es 1 SPX = 10^18 nSPX (nano SPX), con denominaciones nSPX, gSPX y SPX.',
+        'Los importes y el calendario de emisión posterior a génesis se anunciarán. No hay ninguna venta abierta y no se han confirmado precios, límites ni asignaciones.',
       ],
-      codeBlock: `Suministro Máximo SPX:         To be announced (To be announced)
-  Suministro Génesis:          To be announced ( To be announced)
-  Fondo Minero Post-Génesis:   To be announced ( To be announced, ciclo 10+ años)
-Precisión Base:                To be announced = 1,000,000,000,000,000,000 nSPX`,
+      codeBlock: `Suministro Máximo SPX:         To be announced
+  Suministro Génesis:          To be announced
+  Fondo Minero Post-Génesis:   To be announced
+Precisión Base:                1 SPX = 1,000,000,000,000,000,000 nSPX`,
     },
     {
       heading: 'Fondos de asignación génesis y puerta de reconciliación',
       paragraphs: [
-        'La tabla documentada de asignación Génesis detalla las reservas centrales: SPHINX Foundation (To be announced), Development Fund (To be announced), Public ICO Pool (To be announced), Co-Founders (To be announced), Contributors (To be announced), Community Airdrops (To be announced), Campaigns (To be announced) y Lead Founder (To be announced).',
+        'Los detalles de asignación de génesis para la Fundación, desarrollo, participación pública, colaboradores y comunidad se anunciarán más adelante.',
         'Antes de activar cualquier lote de venta, las fuentes exactas del fondo vendedor permanecen intencionadamente en blanco en el backend del portal. Esa salvaguarda impide que una asignación automática descuente de un fondo no confirmado antes de la reconciliación escrita de la Fundación.',
       ],
     },
     {
       heading: 'Estructura planificada de tres lotes pre-mainnet',
       paragraphs: [
-        'En lugar de concentrar la distribución en un solo evento, la hoja de ruta divide la participación pre-mainnet en tres lotes escalonados alineados con el avance técnico, las auditorías y la madurez de la red. Las cifras siguientes reflejan parámetros borrador que solo se bloquean al abrir cada lote formalmente.',
+        'En lugar de concentrar la distribución en un solo evento, la hoja de ruta prevé tres lotes escalonados alineados con el avance técnico, las auditorías y la madurez de la red. Los precios y asignaciones se anunciarán. Ningún lote está abierto.',
       ],
       codeBlock: `Lote                  | Asignación Borr. | Precio Borr.| Calendario de Vesting
 ----------------------+------------------+-------------+-----------------------------------
@@ -337,25 +337,25 @@ Clé publique SPHINCS+
     {
       heading: 'Architecture d’offre : plafond fixe et émission longue',
       paragraphs: [
-        'SPX est la cryptomonnaie utilitaire native de Sphinx Chain, plafonnée à To be announced avec une précision de To be announced = 10^18 nSPX (nano SPX), affichée en nSPX, gSPX et SPX. Au Mainnet Genesis, To be announced (To be announced) sont initialisés entre réserves protocole, fondation, contributeurs et communauté.',
-        'Les To be announced restants (To be announced) sont réservés à l’émission post-genèse sur plus de 10 ans, avec une réduction progressive de type halving tous les deux ans. Aucune émission arbitraire hors courbe déterministe n’est prévue.',
+        'SPX est la monnaie utilitaire native de Sphinx Chain. L’offre maximale et l’allocation de genèse seront annoncées ultérieurement. Son unité de base est 1 SPX = 10^18 nSPX (nano SPX), avec les dénominations nSPX, gSPX et SPX.',
+        'Les montants et le calendrier d’émission post-genèse seront annoncés. Aucune vente n’est ouverte et aucun prix, plafond ou allocation n’est confirmé.',
       ],
-      codeBlock: `Offre Maximale SPX:            To be announced (To be announced)
-  Offre Genèse:                To be announced ( To be announced)
-  Réserve Minage Post-Genèse:  To be announced ( To be announced, sur 10+ ans)
-Précision de base:             To be announced = 1,000,000,000,000,000,000 nSPX`,
+      codeBlock: `Offre maximale SPX :           To be announced
+  Offre Genèse :               To be announced
+  Réserve minière post-genèse : To be announced
+Précision de base:             1 SPX = 1,000,000,000,000,000,000 nSPX`,
     },
     {
       heading: 'Pools d’allocation genèse et contrôle de réconciliation',
       paragraphs: [
-        'Le tableau documenté répartit les réserves : SPHINX Foundation (To be announced), Development Fund (To be announced), Public ICO Pool (To be announced), Co-Founders (To be announced), Contributors (To be announced), Community Airdrops (To be announced), Campaigns (To be announced) et Lead Founder (To be announced).',
+        'Les détails d’allocation de genèse pour la Fondation, le développement, la participation publique, les contributeurs et la communauté seront annoncés ultérieurement.',
         'Avant activation d’un lot, les pools sources exacts restent volontairement vierges côté serveur afin d’empêcher toute allocation automatique avant réconciliation écrite par la Fondation.',
       ],
     },
     {
       heading: 'Structure prévue en trois lots pré-mainnet',
       paragraphs: [
-        'Plutôt que de concentrer la distribution en une fois, la feuille de route prévoit trois lots alignés sur l’avancement technique, les audits et la maturité du réseau. Les paramètres ci-dessous demeurent provisoires jusqu’à ouverture officielle.',
+        'Plutôt que de concentrer la distribution en une fois, la feuille de route prévoit trois lots alignés sur l’avancement technique, les audits et la maturité du réseau. Les prix et allocations seront annoncés. Aucun lot n’est ouvert.',
       ],
       codeBlock: `Lot                   | Allocation prov. | Prix prov.  | Calendrier de Vesting
 ----------------------+------------------+-------------+-----------------------------------
