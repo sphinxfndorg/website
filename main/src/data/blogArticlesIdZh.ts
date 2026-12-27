@@ -76,18 +76,18 @@ Kunci Publik SPHINCS+
     {
       heading: 'Arsitektur Pasokan: Batas Tetap dan Emisi Jangka Panjang',
       paragraphs: [
-        'SPX adalah koin utilitas asli dari Sphinx Chain, dengan pasokan maksimum tetap sebesar 5.000.000.000 SPX dan presisi unit dasar 1 SPX = 10^18 nSPX (nano SPX), yang ditampilkan dalam denominasi nSPX, gSPX, dan SPX. Pada Mainnet Genesis, 1.240.000.000 SPX (24,8% dari pasokan maksimum) diinisialisasi di berbagai cadangan protokol, yayasan, kontributor, dan komunitas yang terdokumentasi.',
-        'Sisa 3.760.000.000 SPX (75,2% dari pasokan maksimum) dicadangkan untuk emisi pasca-genesis selama 10+ tahun, didistribusikan secara bertahap kepada validator dan partisipan ekosistem dengan jadwal pengurangan menyerupai halving setiap dua tahun. Tidak ada wewenang pencetakan token sembarang pasca-genesis di luar kurva emisi deterministik.',
+        'SPX adalah koin utilitas asli dari Sphinx Chain, dengan pasokan maksimum tetap sebesar To be announced dan presisi unit dasar To be announced = 10^18 nSPX (nano SPX), yang ditampilkan dalam denominasi nSPX, gSPX, dan SPX. Pada Mainnet Genesis, To be announced (To be announced dari pasokan maksimum) diinisialisasi di berbagai cadangan protokol, yayasan, kontributor, dan komunitas yang terdokumentasi.',
+        'Sisa To be announced (To be announced dari pasokan maksimum) dicadangkan untuk emisi pasca-genesis selama 10+ tahun, didistribusikan secara bertahap kepada validator dan partisipan ekosistem dengan jadwal pengurangan menyerupai halving setiap dua tahun. Tidak ada wewenang pencetakan token sembarang pasca-genesis di luar kurva emisi deterministik.',
       ],
-      codeBlock: `Pasokan Maksimum SPX:          5,000,000,000 SPX (100.0%)
-  Pasokan Genesis:             1,240,000,000 SPX ( 24.8%)
-  Pool Tambang Pasca-Genesis:  3,760,000,000 SPX ( 75.2%, jadwal 10+ thn)
-Presisi Dasar:                 1 SPX = 1,000,000,000,000,000,000 nSPX`,
+      codeBlock: `Pasokan Maksimum SPX:          To be announced (To be announced)
+  Pasokan Genesis:             To be announced ( To be announced)
+  Pool Tambang Pasca-Genesis:  To be announced ( To be announced, jadwal 10+ thn)
+Presisi Dasar:                 To be announced = 1,000,000,000,000,000,000 nSPX`,
     },
     {
       heading: 'Pool Alokasi Genesis dan Gerbang Rekonsiliasi',
       paragraphs: [
-        'Tabel alokasi Genesis yang terdokumentasi merinci cadangan inti untuk pengelolaan jangka panjang: SPHINX Foundation (300.000.000 SPX), Development Fund (200.000.000 SPX), Public ICO Pool (200.000.000 SPX), Co-Founders (95.000.000 SPX), Contributors (90.000.000 SPX), Community Airdrops (90.000.000 SPX), Campaigns (35.000.000 SPX), dan Lead Founder (30.000.000 SPX).',
+        'Tabel alokasi Genesis yang terdokumentasi merinci cadangan inti untuk pengelolaan jangka panjang: SPHINX Foundation (To be announced), Development Fund (To be announced), Public ICO Pool (To be announced), Co-Founders (To be announced), Contributors (To be announced), Community Airdrops (To be announced), Campaigns (To be announced), dan Lead Founder (To be announced).',
         'Sebelum batch penjualan mana pun dapat diaktifkan, sumber pool penjual pasti untuk ketiga batch pendanaan sengaja dibiarkan kosong di backend portal. Pengamanan tersebut memastikan tidak ada alokasi otomatis yang dapat menarik dari pool yang belum terkonfirmasi atau diluncurkan sebelum total genesis terdokumentasi dan batas batch direkonsiliasi secara tertulis oleh Yayasan.',
       ],
     },
@@ -98,9 +98,9 @@ Presisi Dasar:                 1 SPX = 1,000,000,000,000,000,000 nSPX`,
       ],
       codeBlock: `Batch                 | Draf Alokasi     | Draf Harga  | Jadwal Vesting
 ----------------------+------------------+-------------+-----------------------------------------
-Batch 1: Angel Round  | 200,000,000 SPX  | $0.060 USD  | Cliff 6 bln + vesting linear 18 bln
-Batch 2: Private Sale | 250,000,000 SPX  | $0.240 USD  | Cliff 3 bln + vesting linear 12 bln
-Batch 3: Public ICO   | 300,000,000 SPX  | $0.528 USD  | Terbuka saat TGE pasca-mainnet`,
+Batch 1: Angel Round  | To be announced  | To be announced  | Cliff 6 bln + vesting linear 18 bln
+Batch 2: Private Sale | To be announced  | To be announced  | Cliff 3 bln + vesting linear 12 bln
+Batch 3: Public ICO   | To be announced  | To be announced  | Terbuka saat TGE pasca-mainnet`,
     },
     {
       heading: 'Mengapa Cliff Vesting Melindungi Keselarasan Jaringan',
@@ -339,18 +339,18 @@ SPHINCS+ 公钥
     {
       heading: '供应架构：总量上限与长期释放',
       paragraphs: [
-        'SPX 是 Sphinx Chain 的原生效用币，硬性最大供应量为 5,000,000,000 SPX，基础精度为 1 SPX = 10^18 nSPX（纳 SPX），支持 nSPX、gSPX 与 SPX 三级单位展示。主网创世时将初始化 1,240,000,000 SPX（占最大总量 24.8%），用于文档化的协议、基金会、贡献者与社区储备。',
-        '剩余 3,760,000,000 SPX（占最大总量 75.2%）保留用于创世后 10 年以上的渐进式排放，按每两年类减半的递减曲线分发给验证者与生态参与者。在确定性排放曲线之外，不规划任何随意的创世后增发权限。',
+        'SPX 是 Sphinx Chain 的原生效用币，硬性最大供应量为 To be announced，基础精度为 To be announced = 10^18 nSPX（纳 SPX），支持 nSPX、gSPX 与 SPX 三级单位展示。主网创世时将初始化 To be announced（占最大总量 To be announced），用于文档化的协议、基金会、贡献者与社区储备。',
+        '剩余 To be announced（占最大总量 To be announced）保留用于创世后 10 年以上的渐进式排放，按每两年类减半的递减曲线分发给验证者与生态参与者。在确定性排放曲线之外，不规划任何随意的创世后增发权限。',
       ],
-      codeBlock: `SPX 最大供应量:              5,000,000,000 SPX (100.0%)
-  创世供应量:                1,240,000,000 SPX ( 24.8%)
-  创世后挖矿奖励池:          3,760,000,000 SPX ( 75.2%，10+ 年周期)
-基础精度:                    1 SPX = 1,000,000,000,000,000,000 nSPX`,
+      codeBlock: `SPX 最大供应量:              To be announced (To be announced)
+  创世供应量:                To be announced ( To be announced)
+  创世后挖矿奖励池:          To be announced ( To be announced，10+ 年周期)
+基础精度:                    To be announced = 1,000,000,000,000,000,000 nSPX`,
     },
     {
       heading: '创世分配池与对账门控',
       paragraphs: [
-        '文档化的创世分配表列明了用于长期托管的核心储备：SPHINX Foundation（300,000,000 SPX）、Development Fund（200,000,000 SPX）、Public ICO Pool（200,000,000 SPX）、Co-Founders（95,000,000 SPX）、Contributors（90,000,000 SPX）、Community Airdrops（90,000,000 SPX）、Campaigns（35,000,000 SPX）与 Lead Founder（30,000,000 SPX）。',
+        '文档化的创世分配表列明了用于长期托管的核心储备：SPHINX Foundation（To be announced）、Development Fund（To be announced）、Public ICO Pool（To be announced）、Co-Founders（To be announced）、Contributors（To be announced）、Community Airdrops（To be announced）、Campaigns（To be announced）与 Lead Founder（To be announced）。',
         '在任何销售批次激活之前，三批融资所对应的确切卖方资金池在门户后端被刻意留空。该保护机制确保自动分配流程不会在基金会正式书面核对创世总额与批次上限之前误扣未经确认的储备池。',
       ],
     },
@@ -361,9 +361,9 @@ SPHINCS+ 公钥
       ],
       codeBlock: `批次                  | 草案分配额度     | 草案价格    | 解锁安排
 ----------------------+------------------+-------------+-----------------------------------
-Batch 1: 天使轮       | 200,000,000 SPX  | $0.060 USD  | 6 个月悬崖期 + 18 个月线性释放
-Batch 2: 私募轮       | 250,000,000 SPX  | $0.240 USD  | 3 个月悬崖期 + 12 个月线性释放
-Batch 3: 公开 ICO     | 300,000,000 SPX  | $0.528 USD  | 主网后代币生成事件 (TGE) 解锁`,
+Batch 1: 天使轮       | To be announced  | To be announced  | 6 个月悬崖期 + 18 个月线性释放
+Batch 2: 私募轮       | To be announced  | To be announced  | 3 个月悬崖期 + 12 个月线性释放
+Batch 3: 公开 ICO     | To be announced  | To be announced  | 主网后代币生成事件 (TGE) 解锁`,
     },
     {
       heading: '为何悬崖解锁期能保护网络长期一致性',

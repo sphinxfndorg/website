@@ -315,8 +315,9 @@
 
       var poolWrap = el('div', 'std-pool-wrap');
       var poolLabels = el('div', 'std-pool-labels');
-      poolLabels.appendChild(el('span', null, 'Total ICO Pool Sold: ' + formatNumber(data.totals.verifiedSpxSold, 2) + ' / ' + formatNumber(data.totals.totalSaleCapSpx, 0) + ' SPX'));
-      poolLabels.appendChild(el('span', null, formatPct(data.totals.percentTotalSaleSold) + ' of total sale pool'));
+      var hasTotalCap = toNum(data.totals.totalSaleCapSpx) > 0;
+      poolLabels.appendChild(el('span', null, 'Total ICO Pool Sold: ' + formatNumber(data.totals.verifiedSpxSold, 2) + ' / ' + (hasTotalCap ? formatNumber(data.totals.totalSaleCapSpx, 0) + ' SPX' : 'To be announced')));
+      poolLabels.appendChild(el('span', null, hasTotalCap ? formatPct(data.totals.percentTotalSaleSold) + ' of total sale pool' : 'To be announced'));
       poolWrap.appendChild(poolLabels);
 
       var poolBar = el('div', 'std-pool-bar');
@@ -338,7 +339,7 @@
         var sHead = el('div', 'std-stage-head');
         sHead.appendChild(el('div', 'std-stage-name', stage.name));
         var metaParts = [stage.status];
-        if (toNum(stage.priceUsdt) > 0) metaParts.push('$' + stage.priceUsdt + ' / SPX');
+        metaParts.push(toNum(stage.priceUsdt) > 0 ? '$' + stage.priceUsdt + ' / SPX' : 'To be announced');
         if (stage.startDate || stage.endDate) {
           metaParts.push((stage.startDate || 'TBD') + ' to ' + (stage.endDate || 'TBD') + ' UTC');
         }
@@ -357,8 +358,8 @@
         var stats = el('div', 'std-stage-stats');
         var items = [
           ['Verified SPX', formatNumber(stage.verifiedSpx, 2)],
-          ['Stage Sold %', formatPct(stage.percentOfStageSold)],
-          ['Pool Share %', formatPct(stage.percentOfTotalSale)],
+          ['Stage Sold %', toNum(stage.capSpx) > 0 ? formatPct(stage.percentOfStageSold) : 'To be announced'],
+          ['Pool Share %', toNum(stage.capSpx) > 0 ? formatPct(stage.percentOfTotalSale) : 'To be announced'],
           ['Raised USDT', formatUsd(stage.raisedUsdt)],
         ];
         items.forEach(function (pair) {
@@ -430,6 +431,7 @@
       }
 
       var data = state.data;
+      var hasTotalCap = toNum(data.totals.totalSaleCapSpx) > 0;
       var activeStage = (data.stages || []).find(function (s) { return s.enabled && (s.status === 'Open' || s.status === 'Active'); });
 
       var kpis = el('div', 'std-kpi-grid');
@@ -442,7 +444,7 @@
       kpis.appendChild(buildKpi(
         'Verified SPX Sold',
         formatNumber(data.totals.verifiedSpxSold, 2) + ' SPX',
-        formatPct(data.totals.percentTotalSaleSold) + ' of ' + formatNumber(data.totals.totalSaleCapSpx, 0) + ' SPX cap',
+        hasTotalCap ? formatPct(data.totals.percentTotalSaleSold) + ' of ' + formatNumber(data.totals.totalSaleCapSpx, 0) + ' SPX cap' : 'To be announced',
         false
       ));
       kpis.appendChild(buildKpi(
@@ -454,7 +456,7 @@
       kpis.appendChild(buildKpi(
         'Active Sale Stage',
         activeStage ? activeStage.shortName : 'None Open',
-        activeStage ? ('$' + activeStage.priceUsdt + ' / SPX · ' + formatPct(activeStage.percentOfStageSold) + ' sold') : 'No stage currently open',
+        activeStage ? ((toNum(activeStage.priceUsdt) > 0 ? '$' + activeStage.priceUsdt + ' / SPX' : 'To be announced') + ' · ' + formatPct(activeStage.percentOfStageSold) + ' sold') : 'No stage currently open',
         false
       ));
       root.appendChild(kpis);

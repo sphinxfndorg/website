@@ -486,7 +486,7 @@ checkRoadmapLayout();
   
   const stats = [
     { id: 'spx-symbol',  target: 'SPX',               delay: 0    },
-    { id: 'spx-supply',  target: '5,000,000,000',      delay: 280  },
+    { id: 'spx-supply',  target: 'To be announced',    delay: 280  },
     { id: 'spx-base',    target: '1 SPX = 1e18 nSPX',  delay: 560  },
     { id: 'spx-denom',   target: 'nSPX · gSPX · SPX',  delay: 840  },
     { id: 'spx-network', target: 'Sphinx Chain',        delay: 1120 },
