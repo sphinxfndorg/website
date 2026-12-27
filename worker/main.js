@@ -382,6 +382,18 @@ function securityHeaders(response, hostname, env) {
 async function handleRequest(request, env, ctx) {
     const url = new URL(request.url);
 
+    const legacyHostRedirects = {
+      'spx.sphinxfnd.org': 'investor.sphinxfnd.org',
+      'adm.sphinxfnd.org': 'treasury.sphinxfnd.org',
+    };
+    const redirectHost = legacyHostRedirects[url.hostname.toLowerCase()];
+    if (redirectHost) {
+      url.protocol = 'https:';
+      url.hostname = redirectHost;
+      url.port = '';
+      return Response.redirect(url.toString(), 308);
+    }
+
     if (url.pathname.startsWith("/api/")) {
       const requestId = request.headers.get('cf-ray') || crypto.randomUUID();
       const attachRequestId = (res) => {
