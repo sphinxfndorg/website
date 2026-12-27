@@ -4,7 +4,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { CookieConsentProvider } from './context/CookieConsentContext';
-import { FirebaseAuthProvider } from './context/FirebaseAuthContext';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { ProtocolPage } from './pages/ProtocolPage';
@@ -62,10 +61,9 @@ export default function App() {
       <ThemeProvider>
         <LanguageProvider>
           <CookieConsentProvider>
-            <FirebaseAuthProvider>
-              <BrowserRouter>
-                <Layout>
-                  <Routes>
+            <BrowserRouter>
+              <Layout>
+                <Routes>
                     <Route path="/" element={<HomePage />} />
                     <Route path="/protocol" element={<ProtocolPage />} />
                     <Route path="/technology" element={<TechnologyPage />} />
@@ -91,10 +89,9 @@ export default function App() {
                     <Route path="/legal/cookies" element={<LegalPage type="cookies" />} />
                     <Route path="/legal/terms" element={<LegalPage type="terms" />} />
                     <Route path="*" element={<NotFoundPage />} />
-                  </Routes>
-                </Layout>
-              </BrowserRouter>
-            </FirebaseAuthProvider>
+                </Routes>
+              </Layout>
+            </BrowserRouter>
           </CookieConsentProvider>
         </LanguageProvider>
       </ThemeProvider>
