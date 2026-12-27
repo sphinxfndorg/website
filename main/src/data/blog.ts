@@ -111,38 +111,38 @@ SPHINCS+ Public Key
       {
         heading: 'Current Status: Planning Only, No Live Sale',
         paragraphs: [
-          'Sphinx Protocol maintains strict operational honesty around token distribution. No public token sale is live today, checkout payments are disabled in both staging and production environments, and no batch can open until every required configuration gate—including finalized seller-pool mappings, reconciled genesis figures, real watch-only wallet verification, and funded testnet deposit proofs—is completed and signed off.',
-          'This briefing documents the draft architecture behind the planned SPX distribution so researchers, community members, and prospective participants can inspect the economic design before any sale window opens.',
+          'No public token sale is live. Checkout payments are disabled in staging and production. Sale launch prerequisites—including finalized seller-pool mappings, reconciled genesis figures, watch-only wallet verification, and funded testnet deposit proofs—remain subject to review and approval.',
+          'This briefing describes the planned SPX distribution framework. Sale dates and all economic figures will be announced after confirmation.',
         ],
       },
       {
         heading: 'Supply Architecture: Fixed Cap and Long-Horizon Emission',
         paragraphs: [
-          'SPX is the native utility coin of Sphinx Chain, with a hard maximum supply of 5,000,000,000 SPX and base unit precision of 1 SPX = 10^18 nSPX (nano SPX), displayed across nSPX, gSPX, and SPX denominations. At Mainnet Genesis, 1,240,000,000 SPX (24.8% of max supply) is initialized across documented protocol, foundation, contributor, and community reserves.',
-          'The remaining 3,760,000,000 SPX (75.2% of max supply) is reserved for post-genesis emission over 10+ years, distributed progressively to validators and ecosystem participants with a halving-like reduction schedule every two years. No arbitrary post-genesis minting authority is planned outside the deterministic emission curve.',
+          'SPX is the native utility coin of Sphinx Chain, with its maximum supply and genesis allocation to be announced. Its base unit precision is 1 SPX = 10^18 nSPX (nano SPX), displayed across nSPX, gSPX, and SPX denominations.',
+          'Post-genesis emission amounts and schedule are to be announced. No public sale is open, and no sale price, cap, or allocation has been confirmed.',
         ],
-        codeBlock: `SPX Maximum Supply:          5,000,000,000 SPX (100.0%)
-  Genesis Supply:            1,240,000,000 SPX ( 24.8%)
-  Post-Genesis Mining Pool:  3,760,000,000 SPX ( 75.2%, 10+ yr schedule)
+        codeBlock: `SPX Maximum Supply:          To be announced
+  Genesis Supply:            To be announced
+  Post-Genesis Mining Pool:  To be announced
 Base Precision:              1 SPX = 1,000,000,000,000,000,000 nSPX`,
       },
       {
         heading: 'Genesis Allocation Pools and Reconciliation Gate',
         paragraphs: [
-          'The documented Genesis allocation table outlines core reserves dedicated to long-term stewardship: SPHINX Foundation (300,000,000 SPX), Development Fund (200,000,000 SPX), Public ICO Pool (200,000,000 SPX), Co-Founders (95,000,000 SPX), Contributors (90,000,000 SPX), Community Airdrops (90,000,000 SPX), Campaigns (35,000,000 SPX), and Lead Founder (30,000,000 SPX).',
+          'Genesis allocation details for the Foundation, development, public participation, contributors, and community are to be announced.',
           'Before any sale batch can be activated, exact seller-pool sources for the three funding batches remain intentionally blank in the portal backend. That safeguard ensures no automated allocation can accidentally draw from an unconfirmed pool or ship before documented genesis totals and batch caps are formally reconciled in writing by the Foundation.',
         ],
       },
       {
         heading: 'Planned Three-Batch Pre-Mainnet Structure',
         paragraphs: [
-          'Rather than concentrating distribution into a single event, the draft roadmap separates pre-mainnet participation into three phased batches aligned with protocol engineering progress, security audits, and network readiness. All figures below reflect draft planning parameters locked only when an individual batch is formally opened.',
+          'Rather than concentrating distribution into a single event, the draft roadmap separates pre-mainnet participation into three phased batches aligned with protocol engineering progress, security audits, and network readiness. All price and allocation figures are to be announced. No batch is open.',
         ],
         codeBlock: `Batch                 | Draft Allocation | Draft Price | Vesting Schedule
 ----------------------+------------------+-------------+-----------------------------------
-Batch 1: Angel Round  | 200,000,000 SPX  | $0.060 USD  | 6-mo cliff + 18-mo linear vesting
-Batch 2: Private Sale | 250,000,000 SPX  | $0.240 USD  | 3-mo cliff + 12-mo linear vesting
-Batch 3: Public ICO   | 300,000,000 SPX  | $0.528 USD  | Unlocked at post-mainnet TGE`,
+Batch 1: Angel Round  | To be announced  | To be announced  | 6-mo cliff + 18-mo linear vesting
+Batch 2: Private Sale | To be announced  | To be announced  | 3-mo cliff + 12-mo linear vesting
+Batch 3: Public ICO   | To be announced  | To be announced  | Unlocked at post-mainnet TGE`,
       },
       {
         heading: 'Why Vesting Cliffs Protect Network Alignment',
@@ -154,7 +154,7 @@ Batch 3: Public ICO   | 300,000,000 SPX  | $0.528 USD  | Unlocked at post-mainne
       {
         heading: 'Non-Custodial Checkout & Security Safeguards',
         paragraphs: [
-          'When a batch eventually opens, the portal architecture is engineered to use per-order watch-only address derivation rather than hot wallet private keys on web servers. Each order atomically reserves a unique derivation index, locks a time-bounded quote, enforces one-credit-per-transaction-output replay protection, tracks blockchain confirmations, and triggers a reorg hold if chain state changes unexpectedly.',
+          'If a batch is announced, the portal architecture is designed to use per-order watch-only address derivation rather than hot wallet private keys on web servers. Each order atomically reserves a unique derivation index, locks a time-bounded quote, enforces one-credit-per-transaction-output replay protection, tracks blockchain confirmations, and triggers a reorg hold if chain state changes unexpectedly.',
           'Assets and networks without a configured, owner-verified treasury address display as unavailable and reject quotes and orders outright. In addition, an independent D1-persisted payment kill switch lets operators halt quotes, verification, and order reviews instantaneously without waiting for a code deployment.',
         ],
       },

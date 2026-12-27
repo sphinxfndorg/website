@@ -74,31 +74,31 @@ Clave Pública SPHINCS+
     {
       heading: 'Arquitectura de suministro: límite fijo y emisión prolongada',
       paragraphs: [
-        'SPX es la moneda de utilidad nativa de Sphinx Chain, con un suministro máximo estricto de 5.000.000.000 SPX y precisión base 1 SPX = 10^18 nSPX (nano SPX), mostrada en denominaciones nSPX, gSPX y SPX. En Mainnet Genesis se inicializan 1.240.000.000 SPX (24,8% del suministro máximo) en reservas documentadas de protocolo, fundación, colaboradores y comunidad.',
-        'Los restantes 3.760.000.000 SPX (75,2% del máximo) se reservan para emisión post-génesis durante más de 10 años, distribuidos progresivamente a validadores y participantes del ecosistema con una reducción similar al halving cada dos años. No se contempla acuñación arbitraria fuera de la curva determinista.',
+        'SPX es la moneda de utilidad nativa de Sphinx Chain. El suministro máximo y la asignación génesis se anunciarán más adelante. Su unidad base es 1 SPX = 10^18 nSPX (nano SPX), con denominaciones nSPX, gSPX y SPX.',
+        'Los importes y el calendario de emisión posterior a génesis se anunciarán. No hay ninguna venta abierta y no se han confirmado precios, límites ni asignaciones.',
       ],
-      codeBlock: `Suministro Máximo SPX:         5,000,000,000 SPX (100.0%)
-  Suministro Génesis:          1,240,000,000 SPX ( 24.8%)
-  Fondo Minero Post-Génesis:   3,760,000,000 SPX ( 75.2%, ciclo 10+ años)
+      codeBlock: `Suministro Máximo SPX:         To be announced
+  Suministro Génesis:          To be announced
+  Fondo Minero Post-Génesis:   To be announced
 Precisión Base:                1 SPX = 1,000,000,000,000,000,000 nSPX`,
     },
     {
       heading: 'Fondos de asignación génesis y puerta de reconciliación',
       paragraphs: [
-        'La tabla documentada de asignación Génesis detalla las reservas centrales: SPHINX Foundation (300.000.000 SPX), Development Fund (200.000.000 SPX), Public ICO Pool (200.000.000 SPX), Co-Founders (95.000.000 SPX), Contributors (90.000.000 SPX), Community Airdrops (90.000.000 SPX), Campaigns (35.000.000 SPX) y Lead Founder (30.000.000 SPX).',
+        'Los detalles de asignación de génesis para la Fundación, desarrollo, participación pública, colaboradores y comunidad se anunciarán más adelante.',
         'Antes de activar cualquier lote de venta, las fuentes exactas del fondo vendedor permanecen intencionadamente en blanco en el backend del portal. Esa salvaguarda impide que una asignación automática descuente de un fondo no confirmado antes de la reconciliación escrita de la Fundación.',
       ],
     },
     {
       heading: 'Estructura planificada de tres lotes pre-mainnet',
       paragraphs: [
-        'En lugar de concentrar la distribución en un solo evento, la hoja de ruta divide la participación pre-mainnet en tres lotes escalonados alineados con el avance técnico, las auditorías y la madurez de la red. Las cifras siguientes reflejan parámetros borrador que solo se bloquean al abrir cada lote formalmente.',
+        'En lugar de concentrar la distribución en un solo evento, la hoja de ruta prevé tres lotes escalonados alineados con el avance técnico, las auditorías y la madurez de la red. Los precios y asignaciones se anunciarán. Ningún lote está abierto.',
       ],
       codeBlock: `Lote                  | Asignación Borr. | Precio Borr.| Calendario de Vesting
 ----------------------+------------------+-------------+-----------------------------------
-Batch 1: Angel Round  | 200,000,000 SPX  | $0.060 USD  | Cliff 6 meses + 18 meses lineal
-Batch 2: Private Sale | 250,000,000 SPX  | $0.240 USD  | Cliff 3 meses + 12 meses lineal
-Batch 3: Public ICO   | 300,000,000 SPX  | $0.528 USD  | Desbloqueo en TGE post-mainnet`,
+Batch 1: Angel Round  | To be announced  | To be announced  | Cliff 6 meses + 18 meses lineal
+Batch 2: Private Sale | To be announced  | To be announced  | Cliff 3 meses + 12 meses lineal
+Batch 3: Public ICO   | To be announced  | To be announced  | Desbloqueo en TGE post-mainnet`,
     },
     {
       heading: 'Por qué los cliffs de vesting protegen la alineación de la red',
@@ -337,31 +337,31 @@ Clé publique SPHINCS+
     {
       heading: 'Architecture d’offre : plafond fixe et émission longue',
       paragraphs: [
-        'SPX est la cryptomonnaie utilitaire native de Sphinx Chain, plafonnée à 5 000 000 000 SPX avec une précision de 1 SPX = 10^18 nSPX (nano SPX), affichée en nSPX, gSPX et SPX. Au Mainnet Genesis, 1 240 000 000 SPX (24,8 %) sont initialisés entre réserves protocole, fondation, contributeurs et communauté.',
-        'Les 3 760 000 000 SPX restants (75,2 %) sont réservés à l’émission post-genèse sur plus de 10 ans, avec une réduction progressive de type halving tous les deux ans. Aucune émission arbitraire hors courbe déterministe n’est prévue.',
+        'SPX est la monnaie utilitaire native de Sphinx Chain. L’offre maximale et l’allocation de genèse seront annoncées ultérieurement. Son unité de base est 1 SPX = 10^18 nSPX (nano SPX), avec les dénominations nSPX, gSPX et SPX.',
+        'Les montants et le calendrier d’émission post-genèse seront annoncés. Aucune vente n’est ouverte et aucun prix, plafond ou allocation n’est confirmé.',
       ],
-      codeBlock: `Offre Maximale SPX:            5,000,000,000 SPX (100.0%)
-  Offre Genèse:                1,240,000,000 SPX ( 24.8%)
-  Réserve Minage Post-Genèse:  3,760,000,000 SPX ( 75.2%, sur 10+ ans)
+      codeBlock: `Offre maximale SPX :           To be announced
+  Offre Genèse :               To be announced
+  Réserve minière post-genèse : To be announced
 Précision de base:             1 SPX = 1,000,000,000,000,000,000 nSPX`,
     },
     {
       heading: 'Pools d’allocation genèse et contrôle de réconciliation',
       paragraphs: [
-        'Le tableau documenté répartit les réserves : SPHINX Foundation (300 000 000 SPX), Development Fund (200 000 000 SPX), Public ICO Pool (200 000 000 SPX), Co-Founders (95 000 000 SPX), Contributors (90 000 000 SPX), Community Airdrops (90 000 000 SPX), Campaigns (35 000 000 SPX) et Lead Founder (30 000 000 SPX).',
+        'Les détails d’allocation de genèse pour la Fondation, le développement, la participation publique, les contributeurs et la communauté seront annoncés ultérieurement.',
         'Avant activation d’un lot, les pools sources exacts restent volontairement vierges côté serveur afin d’empêcher toute allocation automatique avant réconciliation écrite par la Fondation.',
       ],
     },
     {
       heading: 'Structure prévue en trois lots pré-mainnet',
       paragraphs: [
-        'Plutôt que de concentrer la distribution en une fois, la feuille de route prévoit trois lots alignés sur l’avancement technique, les audits et la maturité du réseau. Les paramètres ci-dessous demeurent provisoires jusqu’à ouverture officielle.',
+        'Plutôt que de concentrer la distribution en une fois, la feuille de route prévoit trois lots alignés sur l’avancement technique, les audits et la maturité du réseau. Les prix et allocations seront annoncés. Aucun lot n’est ouvert.',
       ],
       codeBlock: `Lot                   | Allocation prov. | Prix prov.  | Calendrier de Vesting
 ----------------------+------------------+-------------+-----------------------------------
-Batch 1: Angel Round  | 200,000,000 SPX  | $0.060 USD  | Falaise 6 mois + 18 mois linéaire
-Batch 2: Private Sale | 250,000,000 SPX  | $0.240 USD  | Falaise 3 mois + 12 mois linéaire
-Batch 3: Public ICO   | 300,000,000 SPX  | $0.528 USD  | Débloqué au TGE post-mainnet`,
+Batch 1: Angel Round  | To be announced  | To be announced  | Falaise 6 mois + 18 mois linéaire
+Batch 2: Private Sale | To be announced  | To be announced  | Falaise 3 mois + 12 mois linéaire
+Batch 3: Public ICO   | To be announced  | To be announced  | Débloqué au TGE post-mainnet`,
     },
     {
       heading: 'Pourquoi les falaises de vesting protègent l’alignement',

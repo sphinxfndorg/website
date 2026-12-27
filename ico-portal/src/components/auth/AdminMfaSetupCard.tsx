@@ -276,11 +276,6 @@ export function AdminMfaSetupCard({
             </div>
           </label>
 
-          <p className="text-[11px] text-slate-500 leading-relaxed">
-            Need to configure your 12-word SIPS-0003 passphrase or passkey? Complete that in the main
-            portal owner console (<code className="text-slate-400">sphinxfnd.org/admin</code>).
-          </p>
-
           {error && (
             <div role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
               {error}

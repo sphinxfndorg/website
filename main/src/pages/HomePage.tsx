@@ -13,6 +13,7 @@ import { PROBLEM_CARDS, SOLUTION_PILLARS } from '../data/protocol';
 import { ECOSYSTEM_PRODUCTS } from '../data/ecosystem';
 import { ROADMAP_MILESTONES } from '../data/roadmap';
 import { SPX_TOKENOMICS } from '../data/tokenomics';
+import { investorPortalLoginUrl } from '../config/brand';
 import { RESOURCES, ResourceGroup } from '../data/resources';
 import { getBaselineBlogPosts } from '../services/blogService';
 import {
@@ -596,13 +597,13 @@ export function HomePage() {
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
                 <p className="font-mono text-xs text-[var(--text-muted)] mb-1">{t.home.maxSupply}</p>
                 <p className="font-mono text-base font-semibold text-[var(--text-primary)] tabular-nums">
-                  {SPX_TOKENOMICS.maxSupplyFormatted}
+                  To be announced
                 </p>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
                 <p className="font-mono text-xs text-[var(--text-muted)] mb-1">{t.home.genesisSupply}</p>
                 <p className="font-mono text-base font-semibold text-[var(--accent-cyan)] tabular-nums">
-                  {SPX_TOKENOMICS.genesisSupplyFormatted}
+                  To be announced
                 </p>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
@@ -614,14 +615,14 @@ export function HomePage() {
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
                 <p className="font-mono text-xs text-[var(--text-muted)] mb-1">{t.home.saleStatus}</p>
                 <p className="font-mono text-sm font-medium text-[var(--accent-gold)]">
-                  {t.home.plannedPreMainnet}
+                  To be announced
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <a
-                href={SPHINX_LINKS.portal}
+                href={investorPortalLoginUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-semibold rounded-md bg-[var(--accent-cyan)] text-slate-950 hover:opacity-90 transition-opacity"

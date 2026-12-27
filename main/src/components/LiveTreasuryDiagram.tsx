@@ -230,11 +230,6 @@ export function LiveTreasuryDiagram() {
     [activeSymbol, data]
   );
 
-  const activeStage = useMemo(
-    () => data?.stages.find((s) => s.enabled && (s.status === 'Open' || s.status === 'Active')) ?? null,
-    [data]
-  );
-
   const usdtAsset = useMemo(
     () => data?.assets.find((a) => a.symbol === 'USDT') ?? null,
     [data]
@@ -304,13 +299,10 @@ export function LiveTreasuryDiagram() {
                 {copy.kpiValue}
               </p>
               <p className="font-mono text-2xl font-bold text-[var(--accent-cyan)] tabular-nums truncate">
-                {formatUsd(data.totals.verifiedUsdEquivalent)}
+                To be announced
               </p>
               <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-                {data.totals.verifiedOrderCount}{' '}
-                {data.totals.verifiedOrderCount === 1
-                  ? copy.verifiedTxSingular
-                  : copy.verifiedTxPlural}
+                To be announced
               </p>
             </div>
 
@@ -319,11 +311,10 @@ export function LiveTreasuryDiagram() {
                 {copy.kpiSold}
               </p>
               <p className="font-mono text-2xl font-bold text-[var(--text-primary)] tabular-nums truncate">
-                {formatNumber(data.totals.verifiedSpxSold, 2)} SPX
+                To be announced
               </p>
               <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-                {formatPct(data.totals.percentTotalSaleSold)} {copy.ofCap}{' '}
-                {formatNumber(data.totals.totalSaleCapSpx, 0)} SPX
+                To be announced
               </p>
             </div>
 
@@ -332,11 +323,10 @@ export function LiveTreasuryDiagram() {
                 {copy.kpiPending}
               </p>
               <p className="font-mono text-2xl font-bold text-[var(--text-primary)] tabular-nums truncate">
-                {formatUsd(data.totals.pendingUsdEquivalent)}
+                To be announced
               </p>
               <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-                {formatNumber(data.totals.pendingSpxReserved, 2)} {copy.reserved} ·{' '}
-                {data.totals.pendingOrderCount} tx
+                To be announced
               </p>
             </div>
 
@@ -345,12 +335,10 @@ export function LiveTreasuryDiagram() {
                 {copy.kpiStage}
               </p>
               <p className="font-mono text-2xl font-bold text-[var(--text-primary)] truncate">
-                {activeStage ? activeStage.shortName : copy.noneOpen}
+                To be announced
               </p>
               <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-                {activeStage
-                  ? `$${activeStage.priceUsdt} / SPX · ${formatPct(activeStage.percentOfStageSold)} ${copy.soldShort}`
-                  : copy.noStageOpen}
+                To be announced
               </p>
             </div>
           </div>
@@ -600,21 +588,20 @@ export function LiveTreasuryDiagram() {
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
                   <span>
-                    {copy.totalPoolSold}: {formatNumber(data.totals.verifiedSpxSold, 2)} /{' '}
-                    {formatNumber(data.totals.totalSaleCapSpx, 0)} SPX
+                    {copy.totalPoolSold}: To be announced
                   </span>
                   <span className="font-mono font-semibold text-[var(--accent-cyan)]">
-                    {formatPct(data.totals.percentTotalSaleSold)} {copy.ofTotalPool}
+                    To be announced
                   </span>
                 </div>
                 <div className="flex h-3.5 w-full overflow-hidden rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                   {data.stages.map((stage) => (
                     <div
                       key={stage.id}
-                      title={`${stage.name}: ${formatPct(stage.percentOfTotalSale)} ${copy.ofTotalPool}`}
+                      title="To be announced"
                       className="h-full transition-[width] duration-300"
                       style={{
-                        width: `${Math.max(0, Math.min(100, stage.percentOfTotalSale))}%`,
+                        width: '0%',
                         backgroundColor: STAGE_COLORS[stage.id] ?? '#22d3ee',
                       }}
                     />
@@ -624,11 +611,7 @@ export function LiveTreasuryDiagram() {
 
               <div className="space-y-3">
                 {data.stages.map((stage) => {
-                  const meta = [stage.status];
-                  if (toNum(stage.priceUsdt) > 0) meta.push(`$${stage.priceUsdt} / SPX`);
-                  if (stage.startDate || stage.endDate) {
-                    meta.push(`${stage.startDate || 'TBD'} to ${stage.endDate || 'TBD'} UTC`);
-                  }
+                  const meta = ['To be announced'];
                   return (
                     <div
                       key={stage.id}
@@ -643,14 +626,12 @@ export function LiveTreasuryDiagram() {
                       <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
                         <div
                           className="absolute inset-y-0 left-0 bg-amber-400/25 transition-[width] duration-300"
-                          style={{
-                            width: `${Math.max(0, Math.min(100, stage.percentOfStageFilled))}%`,
-                          }}
+                          style={{ width: '0%' }}
                         />
                         <div
                           className="absolute inset-y-0 left-0 transition-[width] duration-300"
                           style={{
-                            width: `${Math.max(0, Math.min(100, stage.percentOfStageSold))}%`,
+                            width: '0%',
                             backgroundColor: STAGE_COLORS[stage.id] ?? '#22d3ee',
                           }}
                         />
@@ -661,7 +642,7 @@ export function LiveTreasuryDiagram() {
                             {copy.statVerifiedSpx}
                           </span>
                           <span className="font-mono font-semibold text-[var(--text-primary)]">
-                            {formatNumber(stage.verifiedSpx, 2)}
+                            To be announced
                           </span>
                         </div>
                         <div>
@@ -669,7 +650,7 @@ export function LiveTreasuryDiagram() {
                             {copy.statStageSold}
                           </span>
                           <span className="font-mono font-semibold text-[var(--text-primary)]">
-                            {formatPct(stage.percentOfStageSold)}
+                            To be announced
                           </span>
                         </div>
                         <div>
@@ -677,7 +658,7 @@ export function LiveTreasuryDiagram() {
                             {copy.statPoolShare}
                           </span>
                           <span className="font-mono font-semibold text-[var(--text-primary)]">
-                            {formatPct(stage.percentOfTotalSale)}
+                            To be announced
                           </span>
                         </div>
                         <div>
@@ -685,7 +666,7 @@ export function LiveTreasuryDiagram() {
                             {copy.statRaisedUsd}
                           </span>
                           <span className="font-mono font-semibold text-[var(--text-primary)]">
-                            {formatUsd(stage.raisedUsdValue ?? stage.raisedUsdt)}
+                            To be announced
                           </span>
                         </div>
                       </div>
@@ -695,8 +676,7 @@ export function LiveTreasuryDiagram() {
                           {stage.sellers.map((s, idx) => (
                             <span key={s.poolId}>
                               {idx > 0 ? ' · ' : ''}
-                              {s.label} ({formatNumber(s.allocationSpx, 0)} SPX
-                              {toNum(s.soldSpx) > 0 ? ` / ${formatNumber(s.soldSpx, 2)} ${copy.soldShort}` : ''})
+                              {s.label} (To be announced)
                             </span>
                           ))}
                         </div>

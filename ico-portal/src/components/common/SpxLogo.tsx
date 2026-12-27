@@ -35,10 +35,10 @@ export function SpxLogo({ collapsed = false, isAdmin = false }: SpxLogoProps) {
       {!collapsed && (
         <div className="min-w-0">
           <div className="font-display text-base font-semibold tracking-tight text-white whitespace-nowrap">
-            SPX Blockchain
+            SPHINX
           </div>
           <div className="text-xs text-slate-400 whitespace-nowrap truncate">
-            {isAdmin ? 'Administration Portal' : 'ICO Investor Portal'}
+            {isAdmin ? 'Treasury' : 'Investor Access'}
           </div>
         </div>
       )}

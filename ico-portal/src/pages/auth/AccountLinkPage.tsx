@@ -1,8 +1,7 @@
-import { ArrowUpRight, ExternalLink, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, User, UserRoundPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { InvestorAuthWizard } from '../../components/auth/InvestorAuthWizard';
-import { SpxLogo } from '../../components/common/SpxLogo';
 import type { PortalUser } from '../../services/auth';
 import {
   beginGoogleSignIn,
@@ -12,8 +11,6 @@ import {
   sendVerificationEmail,
 } from '../../services/firebase';
 import { useSpxStore } from '../../store/useSpxStore';
-
-const SIPS0003_URL = 'https://github.com/sphinx-core/sips/tree/main/.github/workflows/sips0003';
 
 export function AccountLinkPage() {
   const navigate = useNavigate();
@@ -64,49 +61,36 @@ export function AccountLinkPage() {
   };
 
   return (
-    <main className="relative isolate min-h-screen flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100">
+    <main className="relative isolate min-h-[calc(100vh-72px)] flex items-center justify-center bg-[#07080d] px-4 py-10 text-slate-100 sm:px-6 lg:px-8">
       <div aria-hidden="true" className="bg-protocol-grid pointer-events-none absolute inset-0 opacity-60" />
 
-      <div className={`relative w-full ${googleIdentity ? 'max-w-xl' : 'max-w-lg'} rounded-2xl border border-slate-800/90 bg-[#0d1018] p-8 sm:p-10 shadow-2xl space-y-6`}>
-        <div className="flex items-center justify-between">
-          <SpxLogo />
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-widest text-cyan-300">
-            <ShieldCheck className="w-3.5 h-3.5" /> Register
-          </span>
-        </div>
+      <div className="relative w-full max-w-[1280px] grid grid-cols-1 lg:grid-cols-12 rounded-[28px] border border-slate-800/90 bg-[#0d1018] shadow-2xl overflow-hidden">
+        <section className="lg:col-span-5 min-h-[540px] bg-[#151a27] p-8 sm:p-10 lg:p-12 flex flex-col justify-between gap-10">
+          <div className="space-y-10">
+            <div className="space-y-3">
+              <p className="text-sm tracking-wide text-cyan-300">Account Access</p>
+              <h1 className="font-display text-4xl font-semibold leading-tight text-white">Create Your Account</h1>
+            </div>
+            <ol className="divide-y divide-slate-700/70 border-y border-slate-700/70">
+              {['Verify your identity using your Google account.', 'Save your server-generated 12-word SIPS-0003 passphrase.', 'Connect Google Authenticator and save 10 single-use recovery codes.'].map((step, index) => <li key={step} className="flex gap-5 py-5 text-sm leading-6 text-slate-300 sm:text-base"><span className="font-mono text-cyan-300">0{index + 1}</span><span>{step}</span></li>)}
+            </ol>
+          </div>
+          <a href="https://github.com/sphinx-core/sips/tree/main/.github/workflows/sips0003" target="_blank" rel="noreferrer" className="text-sm text-slate-400 underline decoration-slate-600 underline-offset-4">SIPS-0003 Specification <ArrowRight className="ml-1 inline h-4 w-4" /></a>
+        </section>
 
-        {googleIdentity ? (
-          <InvestorAuthWizard
-            mode="register"
-            idToken={googleIdentity.idToken}
-            userEmail={googleIdentity.email}
-            onComplete={handleComplete}
-            onCancel={() => {
-              setGoogleIdentity(null);
-              setError('');
-            }}
-          />
-        ) : (
-          <>
+        <section className="lg:col-span-7 min-h-[540px] p-8 sm:p-10 lg:p-12 flex flex-col justify-center">
+          <div className="mb-8 grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-[#151a27] p-1.5">
+            <Link to="/login" className="inline-flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium text-slate-400 hover:text-white"><User className="h-4 w-4" />User Access</Link>
+            <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0d1018] py-3 text-sm font-medium text-white"><UserRoundPlus className="h-4 w-4" />Register</Link>
+          </div>
+
+          {googleIdentity ? (
+            <InvestorAuthWizard mode="register" idToken={googleIdentity.idToken} userEmail={googleIdentity.email} onComplete={handleComplete} onCancel={() => { setGoogleIdentity(null); setError(''); }} />
+          ) : (
+          <div className="space-y-6">
             <div className="space-y-2">
-              <h1 className="font-display text-2xl font-semibold text-white">
-                Register with Google account
-              </h1>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Password registration is disabled. Verify your invited identity with Google Sign-In,
-                then save your server-generated{' '}
-                <a
-                  href={SIPS0003_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-cyan-300 underline inline-flex items-center gap-0.5"
-                >
-                  SIPS-0003
-                  <ExternalLink className="w-3 h-3" />
-                </a>{' '}
-                128-bit 12-word passphrase, connect Google Authenticator, and download 10 single-use
-                80-bit recovery codes.
-              </p>
+              <h2 className="font-display text-3xl font-semibold text-white">Register with Google</h2>
+              <p className="text-sm text-slate-400 leading-relaxed">Password registration is disabled. Verify your invited identity with Google Sign-In, then save your SIPS-0003 passphrase, connect Google Authenticator, and download 10 single-use recovery codes.</p>
             </div>
 
             {notice && (
@@ -125,20 +109,15 @@ export function AccountLinkPage() {
               type="button"
               disabled={busy}
               onClick={() => void handleGoogleRegister()}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 text-sm font-bold text-slate-950 hover:bg-cyan-200 disabled:opacity-60 transition-colors cursor-pointer"
+              className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 text-base font-semibold text-slate-950 hover:bg-cyan-300 disabled:opacity-60 transition-colors cursor-pointer"
             >
               <span>{busy ? 'Opening Google Sign-In…' : 'Continue with Google'}</span>
               {!busy && <ArrowUpRight className="w-4 h-4" />}
             </button>
 
-            <p className="text-center text-xs text-slate-400 pt-2 border-t border-slate-800">
-              Already registered?{' '}
-              <Link to="/login" className="text-cyan-300 font-medium hover:underline">
-                Sign in
-              </Link>
-            </p>
-          </>
+          </div>
         )}
+        </section>
       </div>
     </main>
   );

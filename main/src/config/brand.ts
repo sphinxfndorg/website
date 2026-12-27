@@ -16,7 +16,7 @@ export const SPHINX_LINKS = {
   whitepaper: 'https://whitepaper.sphinxfnd.org',
   explorer: 'https://blocks.sphinxfnd.org',
   foundation: 'https://foundation.sphinxfnd.org',
-  portal: 'https://investor.sphinxfnd.org/',
+  portal: 'https://investor.sphinxfnd.org/login',
   githubOrg: 'https://github.com/sphinxfndorg/',
   githubRepo: 'https://github.com/sphinxfndorg/protocol',
   githubIssues: 'https://github.com/sphinxfndorg/protocol/issues',
@@ -25,6 +25,18 @@ export const SPHINX_LINKS = {
   telegram: 'https://t.me/sphinxfndorg',
   email: 'hi@sphinxfnd.org',
 } as const;
+
+export function investorPortalLoginUrl(): string {
+  const isStaging = typeof window !== 'undefined' && window.location.hostname.includes('staging');
+  return isStaging
+    ? 'https://investor-staging.sphinxfnd.org/login'
+    : SPHINX_LINKS.portal;
+}
+
+export function sphinxSiteOrigin(): string {
+  const isStaging = typeof window !== 'undefined' && window.location.hostname.includes('staging');
+  return isStaging ? 'https://website-staging.sphinxfnd.workers.dev' : SPHINX_LINKS.website;
+}
 
 export const VISUAL_ASSETS = {
   heroLattice: '/src/assets/images/hero_quantum_lattice_1797074914048.jpg',

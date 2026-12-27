@@ -247,7 +247,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparency',
     transTitle: 'Allocation & Licensing Commitments',
     transBody:
-      'The Foundation allocation (300,000,000 SPX, 24.19% of Genesis Supply) is designated exclusively for ecosystem development, open-source research, and community stewardship—0% sold. Core codebases are released under the permissive MIT License.',
+      'The Foundation allocation details will be announced after confirmation. Core codebases are released under the permissive MIT License.',
   },
   id: {
     metaTitle: 'Sphinx Foundation | Infrastruktur Terbuka & Tata Kelola',
@@ -268,7 +268,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparansi',
     transTitle: 'Komitmen Alokasi & Lisensi',
     transBody:
-      'Alokasi Foundation (300.000.000 SPX, 24,19% dari Suplai Genesis) dikhususkan bagi pengembangan ekosistem, riset sumber terbuka, dan pengelolaan komunitas—0% dijual. Basis kode inti dirilis di bawah Lisensi MIT permisif.',
+      'Rincian alokasi Foundation akan diumumkan setelah dikonfirmasi. Basis kode inti dirilis di bawah Lisensi MIT permisif.',
   },
   zh: {
     metaTitle: 'Sphinx 基金会 | 开放基础设施与治理',
@@ -286,7 +286,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: '透明度',
     transTitle: '分配与开源许可承诺',
     transBody:
-      '基金会配额（300,000,000 SPX，占创世供应量的 24.19%）专门用于生态开发、开源研究和社区治理——0% 出售。核心代码库均按 MIT 许可发布。',
+      '基金会分配详情将在确认后公布。核心代码库按 MIT 许可发布。',
   },
   es: {
     metaTitle: 'Sphinx Foundation | Infraestructura Abierta y Gobernanza',
@@ -307,7 +307,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparencia',
     transTitle: 'Compromisos de Asignación y Licencia',
     transBody:
-      'La asignación de la Fundación (300.000.000 SPX, 24,19% del Génesis) se destina exclusivamente a ecosistema e investigación—0% vendida. El núcleo se publica bajo licencia MIT.',
+      'Los detalles de asignación de la Fundación se anunciarán después de su confirmación. El núcleo se publica bajo licencia MIT.',
   },
   fr: {
     metaTitle: 'Fondation Sphinx | Infrastructure Ouverte & Gouvernance',
@@ -328,7 +328,7 @@ export const FOUNDATION_PAGE_I18N: Record<LanguageCode, FoundationPageTranslatio
     transEyebrow: 'Transparence',
     transTitle: 'Engagements d’Allocation et de Licence',
     transBody:
-      'L’allocation Fondation (300 000 000 SPX, 24,19 % de la Genèse) est dédiée à la recherche ouverte et à l’écosystème—0 % vendue. Le cœur est publié sous licence MIT.',
+      'Les détails d’allocation de la Fondation seront annoncés après confirmation. Le cœur est publié sous licence MIT.',
   },
 };
 

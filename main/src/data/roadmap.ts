@@ -75,7 +75,7 @@ export const ROADMAP_MILESTONES: RoadmapMilestone[] = [
     description:
       'Planned community token generation event and public allocation framework once protocol milestones and security readiness criteria are satisfied.',
     deliverables: [
-      'Planned Public Allocation (300,000,000 SPX)',
+      'Planned Public Allocation (To be announced)',
       'Pre-Mainnet Participation Registry',
       'Transparent Allocation Verification',
     ],
@@ -105,9 +105,9 @@ export const ROADMAP_MILESTONES: RoadmapMilestone[] = [
     title: 'Mainnet Genesis',
     status: 'Planned',
     description:
-      'Genesis launch of Sphinx Chain with full SPIF identity registry, SPX validator staking, and 1,240,000,000 SPX genesis supply initialized under documented allocation and vesting rules.',
+      'Genesis launch of Sphinx Chain with full SPIF identity registry and SPX validator staking. Supply and allocation details are to be announced.',
     deliverables: [
-      'Mainnet Genesis Block (1.24B SPX)',
+      'Mainnet Genesis Block (To be announced)',
       'On-Chain SPIF Identity Registry',
       'Stake-Weighted Validator Staking',
       '4-Year Vesting with 12-Month Cliff Enforcement',
@@ -123,8 +123,8 @@ export const ROADMAP_MILESTONES: RoadmapMilestone[] = [
     description:
       'Post-mainnet distribution of allocated genesis SPX to verified participants alongside long-term post-genesis mining incentives and open ecosystem grants.',
     deliverables: [
-      'Post-Mainnet On-Chain Wallet Distribution (750M SPX across 3 batches)',
-      '10+ Year Post-Genesis Emission Schedule (3.76B SPX)',
+      'Post-Mainnet On-Chain Wallet Distribution (To be announced across 3 batches)',
+      '10+ Year Post-Genesis Emission Schedule (To be announced)',
       'Sphinx Foundation Ecosystem & Research Grants',
     ],
     docLinkLabel: 'Explore Foundation',

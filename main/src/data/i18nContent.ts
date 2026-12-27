@@ -889,7 +889,7 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       title: 'Perencanaan ICO Publik & TGE',
       description: 'Rencana acara pembuatan token komunitas dan kerangka alokasi publik setelah target keamanan dan protokol terpenuhi.',
       deliverables: [
-        'Rencana Alokasi Publik (300.000.000 SPX)',
+        'Rencana Alokasi Publik (To be announced)',
         'Registri Partisipasi Pra-Mainnet',
         'Verifikasi Alokasi Transparan',
       ],
@@ -911,7 +911,7 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
     'phase-5': {
       phase: 'Fase 5',
       title: 'Mainnet Genesis',
-      description: 'Peluncuran genesis Sphinx Chain dengan registri identitas SPIF penuh, staking validator SPX, dan suplai genesis 1.240.000.000 SPX.',
+      description: 'Peluncuran Sphinx Chain dengan registri SPIF dan staking validator. Rincian suplai dan alokasi akan diumumkan.',
       deliverables: [
         'Blok Genesis Mainnet (1,24 Miliar SPX)',
         'Registri Identitas SPIF On-Chain',
@@ -980,7 +980,7 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       title: '公开 ICO 与代币生成规划',
       description: '在满足协议里程碑与安全标准后规划社区代币生成事件与公开分配框架。',
       deliverables: [
-        '规划中的公开分配 (300,000,000 SPX)',
+        '规划中的公开分配（To be announced）',
         '主网前参与登记簿',
         '透明分配校验机制',
       ],
@@ -1002,9 +1002,9 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
     'phase-5': {
       phase: '阶段 5',
       title: '主网创世',
-      description: 'Sphinx Chain 创世启动，启用完整 SPIF 身份注册表、SPX 质押与 1,240,000,000 SPX 创世供应。',
+      description: 'Sphinx Chain 创世启动，启用完整 SPIF 身份注册表和 SPX 质押。供应与分配详情将另行公布。',
       deliverables: [
-        '主网创世区块 (1.24B SPX)',
+        '主网创世区块 (To be announced)',
         '链上 SPIF 身份注册表',
         '质押权重验证者质押',
         '4 年归属期与 12 个月悬崖期强制执行',
@@ -1017,7 +1017,7 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       description: '在主网上线后向经核实参与者分发创世 SPX 额度，并启动长期挖矿激励与开源生态资助。',
       deliverables: [
         '主网后链上钱包分发（三批次共 7.5 亿 SPX）',
-        '10+ 年创世后排放计划 (3.76B SPX)',
+        '10+ 年创世后排放计划 (To be announced)',
         'Sphinx 基金会生态与研究资助',
       ],
       docLinkLabel: '探索基金会',
@@ -1071,7 +1071,7 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       title: 'Planificación ICO pública y TGE',
       description: 'Marco planificado de distribución comunitaria una vez cumplidos los hitos de seguridad.',
       deliverables: [
-        'Asignación pública planificada (300.000.000 SPX)',
+        'Asignación pública planificada (To be announced)',
         'Registro de participación pre-mainnet',
         'Verificación transparente de asignaciones',
       ],
@@ -1093,9 +1093,9 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
     'phase-5': {
       phase: 'Fase 5',
       title: 'Génesis de Mainnet',
-      description: 'Lanzamiento de Sphinx Chain con registro SPIF completo, staking y 1.240.000.000 SPX.',
+      description: 'Lanzamiento de Sphinx Chain con registro SPIF y staking. Los detalles de suministro y asignación se anunciarán.',
       deliverables: [
-        'Bloque Génesis de Mainnet (1.24B SPX)',
+        'Bloque Génesis de Mainnet (To be announced)',
         'Registro SPIF en cadena',
         'Staking de validadores ponderado',
         'Vesting de 4 años con cliff de 12 meses',
@@ -1107,8 +1107,8 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       title: 'Expansión y distribución del ecosistema',
       description: 'Distribución post-mainnet de SPX génesis a participantes verificados junto con incentivos de minería y subvenciones.',
       deliverables: [
-        'Distribución en cadena post-mainnet (750M SPX en 3 lotes)',
-        'Calendario de emisión post-génesis 10+ años (3.76B SPX)',
+        'Distribución en cadena post-mainnet (To be announced en 3 lotes)',
+        'Calendario de emisión post-génesis por anunciar (To be announced)',
         'Subvenciones de ecosistema e investigación de la Fundación',
       ],
       docLinkLabel: 'Explorar Fundación',
@@ -1162,7 +1162,7 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       title: 'Planification ICO publique et TGE',
       description: 'Cadre de distribution communautaire prévu après validation des jalons de sécurité.',
       deliverables: [
-        'Allocation publique prévue (300 000 000 SPX)',
+        'Allocation publique prévue (To be announced)',
         'Registre de participation pré-mainnet',
         'Vérification transparente des allocations',
       ],
@@ -1184,9 +1184,9 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
     'phase-5': {
       phase: 'Phase 5',
       title: 'Genèse Mainnet',
-      description: 'Lancement de Sphinx Chain avec registre SPIF complet, staking et 1 240 000 000 SPX.',
+      description: 'Lancement de Sphinx Chain avec registre SPIF complet, staking et offre à annoncer.',
       deliverables: [
-        'Bloc Genèse Mainnet (1,24 Md SPX)',
+        'Bloc Genèse Mainnet (To be announced)',
         'Registre d’identité SPIF on-chain',
         'Staking validateurs pondéré',
         'Application vesting 4 ans / falaise 12 mois',
@@ -1198,8 +1198,8 @@ export const ROADMAP_I18N: Record<LanguageCode, Record<string, RoadmapTranslatio
       title: 'Expansion & distribution de l’écosystème',
       description: 'Distribution post-mainnet des SPX genèse aux participants vérifiés avec incitations minières et subventions ouvertes.',
       deliverables: [
-        'Distribution on-chain post-mainnet (750M SPX en 3 lots)',
-        'Calendrier d’émission post-genèse 10+ ans (3,76 Md SPX)',
+        'Distribution on-chain post-mainnet (To be announced en 3 lots)',
+        'Calendrier d’émission post-genèse à annoncer (3,76 Md SPX)',
         'Subventions écosystème & recherche Fondation Sphinx',
       ],
       docLinkLabel: 'Explorer la Fondation',
@@ -2415,7 +2415,7 @@ export const GENESIS_STATUS_I18N: Record<LanguageCode, Record<string, string>> =
     'Public ICO (Planned Round)': 'ICO Publik (Rencana)',
     'Co-Founders (4)': 'Pendiri Bersama (4)',
     Contributors: 'Kontributor',
-    '0% Sold (Ecosystem Reserve)': '0% Terjual (Cadangan Ekosistem)',
+    'sale status to be announced (Ecosystem Reserve)': '0% Terjual (Cadangan Ekosistem)',
     '25% Allocated to Rounds / 75% Kept': '25% Dialokasikan / 75% Disimpan',
     '50% Allocated to Sales / 50% Kept': '50% Dialokasikan / 50% Disimpan',
     'Planned (Phase 3)': 'Direncanakan (Fase 3)',
@@ -2429,7 +2429,7 @@ export const GENESIS_STATUS_I18N: Record<LanguageCode, Record<string, string>> =
     'Public ICO (Planned Round)': '公开 ICO（规划轮）',
     'Co-Founders (4)': '联合创始人 (4)',
     Contributors: '贡献者',
-    '0% Sold (Ecosystem Reserve)': '0% 已售（生态储备）',
+    'sale status to be announced (Ecosystem Reserve)': '0% 已售（生态储备）',
     '25% Allocated to Rounds / 75% Kept': '25% 已分配 / 75% 保留',
     '50% Allocated to Sales / 50% Kept': '50% 已分配 / 50% 保留',
     'Planned (Phase 3)': '规划中（阶段 3）',
@@ -2443,7 +2443,7 @@ export const GENESIS_STATUS_I18N: Record<LanguageCode, Record<string, string>> =
     'Public ICO (Planned Round)': 'ICO público (Planificado)',
     'Co-Founders (4)': 'Cofundadores (4)',
     Contributors: 'Colaboradores',
-    '0% Sold (Ecosystem Reserve)': '0% Vendido (Reserva)',
+    'sale status to be announced (Ecosystem Reserve)': '0% Vendido (Reserva)',
     '25% Allocated to Rounds / 75% Kept': '25% Asignado / 75% Reservado',
     '50% Allocated to Sales / 50% Kept': '50% Asignado / 50% Reservado',
     'Planned (Phase 3)': 'Planificado (Fase 3)',
@@ -2457,7 +2457,7 @@ export const GENESIS_STATUS_I18N: Record<LanguageCode, Record<string, string>> =
     'Public ICO (Planned Round)': 'ICO publique (Prévue)',
     'Co-Founders (4)': 'Cofondateurs (4)',
     Contributors: 'Contributeurs',
-    '0% Sold (Ecosystem Reserve)': '0 % Vendu (Réserve)',
+    'sale status to be announced (Ecosystem Reserve)': '0 % Vendu (Réserve)',
     '25% Allocated to Rounds / 75% Kept': '25 % Alloué / 75 % Conservé',
     '50% Allocated to Sales / 50% Kept': '50 % Alloué / 50 % Conservé',
     'Planned (Phase 3)': 'Prévu (Phase 3)',

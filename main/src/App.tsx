@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThemeProvider } from './context/ThemeContext';
@@ -22,8 +23,18 @@ import { DevelopersPage } from './pages/DevelopersPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { CommunityPage } from './pages/CommunityPage';
 import { LegalPage } from './pages/LegalPage';
-import { PortalPage } from './pages/PortalPage';
 import { DownloadsPage } from './pages/DownloadsPage';
+import { investorPortalLoginUrl } from './config/brand';
+
+function AuthRedirect({ register = false, admin = false }: { register?: boolean; admin?: boolean }) {
+  const target = admin
+    ? `https://${window.location.hostname.includes('staging') ? 'treasury-staging' : 'treasury'}.sphinxfnd.org/login`
+    : investorPortalLoginUrl().replace(/\/login$/, register ? '/register' : '/login');
+  useEffect(() => {
+    window.location.replace(target);
+  }, [target]);
+  return <div className="min-h-[50vh] bg-[var(--bg-canvas)]" aria-label="Redirecting to account access" />;
+}
 
 function NotFoundPage() {
   return (
@@ -72,10 +83,10 @@ export default function App() {
                     <Route path="/developers" element={<DevelopersPage />} />
                     <Route path="/security" element={<SecurityPage />} />
                     <Route path="/community" element={<CommunityPage />} />
-                    <Route path="/login" element={<PortalPage audience="user" mode="login" />} />
-                    <Route path="/register" element={<PortalPage audience="user" mode="register" />} />
-                    <Route path="/portal" element={<PortalPage audience="user" mode="login" />} />
-                    <Route path="/admin" element={<PortalPage audience="admin" mode="login" />} />
+                    <Route path="/login" element={<AuthRedirect />} />
+                    <Route path="/register" element={<AuthRedirect register />} />
+                    <Route path="/portal" element={<AuthRedirect />} />
+                    <Route path="/admin" element={<AuthRedirect admin />} />
                     <Route path="/legal/privacy" element={<LegalPage type="privacy" />} />
                     <Route path="/legal/cookies" element={<LegalPage type="cookies" />} />
                     <Route path="/legal/terms" element={<LegalPage type="terms" />} />
