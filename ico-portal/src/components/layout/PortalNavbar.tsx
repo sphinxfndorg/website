@@ -21,10 +21,10 @@ export function PortalNavbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-800 bg-[#07080d]/95 text-slate-100 backdrop-blur">
-      <div className="mx-auto flex h-[72px] max-w-[1720px] items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
-        <a href={siteOrigin} aria-label="Sphinx Protocol home" className="flex shrink-0 items-center gap-3">
-          <img src={new URL('../../assets/sphinx-logo.jpg', import.meta.url).href} alt="" className="h-10 w-10 rounded-md object-contain" />
-          <span className="font-display text-lg font-semibold tracking-wide">SPHINX</span>
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+        <a href={siteOrigin} aria-label="Sphinx Protocol home" className="flex shrink-0 items-center gap-2.5">
+          <img src="/assets/sphinx-logo.jpg" alt="" className="h-8 w-8 rounded object-contain" />
+          <span className="font-display text-base font-semibold tracking-wider">SPHINX</span>
         </a>
 
         <nav aria-label="Main navigation" className="hidden items-center gap-7 lg:flex">
