@@ -14,7 +14,8 @@ test('staging uses its own Worker, closed payment flag, host, assets, and isolat
   assert.equal(staging.vars.PORTAL_ORIGIN, 'https://spx-staging.sphinxfnd.org');
   assert.deepEqual(staging.d1_databases.map(({ binding }) => binding), ['DB']);
   assert.equal(staging.d1_databases[0].database_name, 'sphinx-ico-portal-staging');
-  assert.equal(staging.d1_databases[0].database_id, undefined, 'Wrangler auto-provisions staging D1 by its distinct name; do not copy the production database ID.');
+  assert.equal(staging.d1_databases[0].database_id, '7f8f3f0d-72c7-4152-b71b-219fbe4576d0');
+  assert.notEqual(staging.d1_databases[0].database_id, config.d1_databases[0].database_id);
   assert.ok(staging.routes.some((route) => route.pattern === 'spx-staging.sphinxfnd.org' && route.custom_domain));
 });
 
