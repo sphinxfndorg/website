@@ -2,6 +2,7 @@ import { ArrowRight, ArrowUpRight, User, UserRoundPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { InvestorAuthWizard } from '../../components/auth/InvestorAuthWizard';
+import { TurnstileWidget } from '../../components/auth/TurnstileWidget';
 import type { PortalUser } from '../../services/auth';
 import {
   beginGoogleSignIn,
@@ -106,6 +107,10 @@ export function AccountLinkPage() {
           <div className="mb-8 grid grid-cols-2 gap-1 rounded-2xl border border-slate-800 bg-[#151a27] p-1.5">
             <Link to="/login" className="inline-flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium text-slate-400 hover:text-white"><User className="h-4 w-4" />User Access</Link>
             <Link to="/register" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0d1018] py-3 text-sm font-medium text-white"><UserRoundPlus className="h-4 w-4" />Register</Link>
+          </div>
+
+          <div className="mb-4">
+            <TurnstileWidget />
           </div>
 
           {googleIdentity ? (

@@ -69,9 +69,14 @@ export function OwnerAuthWizard({ idToken, email, onRegistered, onCancel, onReau
       }
     }).catch((cause) => {
       if (!active) return;
-      if (cause instanceof PortalApiError && (cause.code === 'reauth_required' || cause.code === 'invalid_identity' || cause.status === 401)) {
+      if (cause instanceof PortalApiError && cause.code === 'reauth_required') {
         setNeedsReauth(true);
-        setError('Your Google sign-in session is expired or older than 10 minutes. Sign in with Google again to generate your passphrase.');
+        setError('Your Google sign-in session is older than 10 minutes. Sign in with Google again to generate your passphrase.');
+        return;
+      }
+      if (cause instanceof PortalApiError && cause.status === 401) {
+        setNeedsReauth(true);
+        setError(cause.code ? `${cause.message} (${cause.code})` : cause.message);
         return;
       }
       setError(cause instanceof Error ? cause.message : 'Could not start Owner registration.');
@@ -142,7 +147,7 @@ export function OwnerAuthWizard({ idToken, email, onRegistered, onCancel, onReau
 
     {step === 'passphrase' && (needsReauth ? (
       <div className="space-y-4">
-        <p className="text-sm leading-6 text-slate-300">Owner security setup requires a fresh Google sign-in (within the last 10 minutes) before generating your 12-word passphrase.</p>
+        <p className="text-sm leading-6 text-slate-300">Owner security setup could not verify your Google sign-in token. Review the error below and sign in with Google again.</p>
         {onReauth && <button type="button" disabled={busy} onClick={onReauth} className="h-11 w-full rounded-lg bg-cyan-300 text-sm font-bold text-slate-950 disabled:opacity-50">Sign in with Google again</button>}
       </div>
     ) : <form onSubmit={(event) => void verifyPassphrase(event)} className="space-y-4">

@@ -73,35 +73,34 @@ export async function verifyFirebaseIdentity(request, env, { providers = ['googl
   }
 
   const now = Math.floor(Date.now() / 1000);
-  if (header?.alg !== 'RS256' || typeof header.kid !== 'string'
-    || claims?.iss !== `https://securetoken.google.com/${projectId}`
-    || claims?.aud !== projectId
-    || !Number.isFinite(claims.exp) || claims.exp <= now
-    || !Number.isFinite(claims.iat) || claims.iat > now + 60
-    || claims.exp <= claims.iat
-    || !Number.isFinite(claims.auth_time) || claims.auth_time > now + 60
-    || claims.auth_time > claims.iat + 60
-    || claims.email_verified !== true
-    || typeof claims.sub !== 'string' || !UID_RE.test(claims.sub)
-    || typeof claims.email !== 'string' || claims.email.length > 254 || !EMAIL_RE.test(claims.email)) return null;
+  if (header?.alg !== 'RS256' || typeof header.kid !== 'string') return { failure: 'invalid_header' };
+  if (claims?.iss !== `https://securetoken.google.com/${projectId}`) return { failure: 'invalid_iss' };
+  if (claims?.aud !== projectId) return { failure: 'invalid_aud' };
+  if (!Number.isFinite(claims.exp) || claims.exp <= now) return { failure: 'token_expired' };
+  if (!Number.isFinite(claims.iat) || claims.iat > now + 60 || claims.exp <= claims.iat) return { failure: 'invalid_iat' };
+  if (!Number.isFinite(claims.auth_time) || claims.auth_time > now + 60 || claims.auth_time > claims.iat + 60) return { failure: 'invalid_auth_time' };
+  if (claims.email_verified !== true) return { failure: 'email_unverified' };
+  if (typeof claims.sub !== 'string' || !UID_RE.test(claims.sub)
+    || typeof claims.email !== 'string' || claims.email.length > 254 || !EMAIL_RE.test(claims.email)) return { failure: 'invalid_claims' };
 
   let keys = await firebaseJwks();
-  let jwk = keys?.find((key) => key.kid === header.kid);
+  if (!keys) return { failure: 'jwks_unavailable' };
+  let jwk = keys.find((key) => key.kid === header.kid);
   if (!jwk) {
     keys = await firebaseJwks(true);
     jwk = keys?.find((key) => key.kid === header.kid);
   }
-  if (!jwk) return null;
+  if (!jwk) return { failure: 'jwk_not_found' };
   try {
     const publicKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     const valid = await crypto.subtle.verify(
       'RSASSA-PKCS1-v1_5', publicKey, signature, new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
     );
-    if (!valid) return null;
+    if (!valid) return { failure: 'invalid_signature' };
   } catch {
-    return null;
+    return { failure: 'invalid_signature' };
   }
-  if (!providers.includes(claims.firebase?.sign_in_provider)) return null;
+  if (!providers.includes(claims.firebase?.sign_in_provider)) return { failure: 'invalid_provider' };
   if (Number.isFinite(maxAuthAgeSeconds) && now - claims.auth_time > maxAuthAgeSeconds) return { failure: 'reauth_required' };
   if (requireMfa
     && (typeof claims.firebase?.sign_in_second_factor !== 'string' || !claims.firebase.sign_in_second_factor.trim())) return { failure: 'mfa_required' };
