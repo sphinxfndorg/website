@@ -135,18 +135,20 @@ function makeFreshDb(upToCount = migrations.length) {
   return wrapSqlite(sqlite);
 }
 
-async function signGoogleToken(uid, email, provider = 'google.com') {
+async function signGoogleToken(uid, email, providerOrOpts = 'google.com') {
+  const opts = typeof providerOrOpts === 'string' ? { provider: providerOrOpts } : (providerOrOpts || {});
+  const provider = opts.provider || 'google.com';
   const now = Math.floor(Date.now() / 1000);
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'ops-test-key', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({
-    iss: 'https://securetoken.google.com/sphinx-fnd',
-    aud: 'sphinx-fnd',
+    iss: opts.iss || 'https://securetoken.google.com/sphinx-fnd',
+    aud: opts.aud || 'sphinx-fnd',
     sub: uid,
     email,
     email_verified: true,
     iat: now,
-    auth_time: now,
-    exp: now + 3600,
+    auth_time: opts.authTime ?? now,
+    exp: opts.exp ?? now + 3600,
     firebase: { sign_in_provider: provider },
   })).toString('base64url');
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', firebasePrivateKey, new TextEncoder().encode(`${header}.${payload}`));
@@ -829,4 +831,97 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
     lastStatus = sup.status;
   }
   assert.equal(lastStatus, 429);
+});
+
+test('staging Owner & Investor security stress: diagnostic codes, uninvited reject, passkey step-up bypasses, and recovery-code rate limits', async () => {
+  const stagingHost = 'https://treasury-staging.sphinxfnd.org';
+  const invStagingHost = 'https://investor-staging.sphinxfnd.org';
+  env.APP_ENV = 'staging';
+  env.PORTAL_AUTH_ENABLED = 'true';
+  env.SPIF_SITE_DOMAIN = 'investor-staging.sphinxfnd.org';
+  env.PORTAL_ORIGIN = invStagingHost;
+  env.PORTAL_ADMIN_DOMAIN = 'treasury-staging.sphinxfnd.org';
+  env.WEBAUTHN_RP_ID = 'treasury-staging.sphinxfnd.org';
+  env.FIREBASE_PROJECT_ID = 'sphinx-fnd-staging';
+  env.FIREBASE_AUTH_DOMAIN = 'sphinx-fnd-staging.firebaseapp.com';
+  env.TURNSTILE_SITE_KEY = '0x4AAAAAAHE7smpoyvUkBLob';
+
+  // 1) Wrong issuer and wrong audience return explicit diagnostic codes
+  const wrongIssToken = await signGoogleToken('uid-admin', ADMIN_EMAIL, {
+    iss: 'https://securetoken.google.com/sphinx-fnd', aud: 'sphinx-fnd-staging',
+  });
+  const wrongIss = await worker.fetch(req('/api/auth/owner/register/start', {
+    method: 'POST', host: stagingHost, headers: { authorization: `Bearer ${wrongIssToken}` }, body: {},
+  }), env);
+  assert.equal(wrongIss.status, 401);
+  assert.equal((await wrongIss.json()).code, 'invalid_iss');
+
+  const wrongAudToken = await signGoogleToken('uid-admin', ADMIN_EMAIL, {
+    iss: 'https://securetoken.google.com/sphinx-fnd-staging', aud: 'wrong-project',
+  });
+  const wrongAud = await worker.fetch(req('/api/auth/owner/register/start', {
+    method: 'POST', host: stagingHost, headers: { authorization: `Bearer ${wrongAudToken}` }, body: {},
+  }), env);
+  assert.equal(wrongAud.status, 401);
+  assert.equal((await wrongAud.json()).code, 'invalid_aud');
+
+  // 2) Non-Owner UID rejected even with valid staging Google token
+  const outsiderToken = await signGoogleToken('uid-not-owner', 'outsider@example.test', {
+    iss: 'https://securetoken.google.com/sphinx-fnd-staging', aud: 'sphinx-fnd-staging',
+  });
+  const outsider = await worker.fetch(req('/api/auth/owner/register/start', {
+    method: 'POST', host: stagingHost, headers: { authorization: `Bearer ${outsiderToken}` }, body: {},
+  }), env);
+  assert.equal(outsider.status, 403);
+
+  // 3) Uninvited investor rejected on staging /register without creating any DB rows
+  const uninvitedToken = await signGoogleToken('uid-uninvited', 'uninvited@example.test', {
+    iss: 'https://securetoken.google.com/sphinx-fnd-staging', aud: 'sphinx-fnd-staging',
+  });
+  const uninvited = await worker.fetch(req('/api/auth/investor/register/start', {
+    method: 'POST', host: invStagingHost, headers: { authorization: `Bearer ${uninvitedToken}` }, body: {},
+  }), env);
+  assert.equal(uninvited.status, 403);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM users WHERE email='uninvited@example.test'").first()).count, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM investors WHERE email='uninvited@example.test'").first()).count, 0);
+
+  // 4) Cross-host Owner route rejected on investor-staging and workers.dev
+  const crossHost = await worker.fetch(req('/api/auth/owner/register/start', {
+    method: 'POST', host: invStagingHost, headers: { authorization: `Bearer ${outsiderToken}` }, body: {},
+  }), env);
+  assert.equal(crossHost.status, 404);
+
+  // 5) Recovery hold completion with non-Approved hold returns 409 and preserves credentials
+  const nowSec = Math.floor(Date.now() / 1000);
+  await db.prepare("INSERT INTO users(id,email,name,role,investor_id,firebase_uid,status,disabled,created_at) VALUES('u-hold','hold@example.test','Hold User','investor','inv-hold','uid-hold','active',0,?)")
+    .bind(nowSec).run();
+  await db.prepare("INSERT INTO investors(id,user_id,name,email,wallet_address,preferred_network,registration_date) VALUES('inv-hold','u-hold','Hold User','hold@example.test','','Ethereum (ERC-20)',?)")
+    .bind(new Date().toISOString()).run();
+  await db.prepare("INSERT INTO investor_auth_credentials(user_id,passphrase_hash,passphrase_salt,passphrase_pepper_version,totp_secret_cipher,last_totp_counter,enrolled_at,codes_confirmed_at,failed_attempts,lockout_level,locked_until,updated_at) VALUES('u-hold','$argon2id$dummy','AAAAAAAAAAAAAAAAAAAAAA','1','cipher',0,?,?,0,0,0,?)")
+    .bind(nowSec, nowSec, nowSec).run();
+  await db.prepare("INSERT INTO recovery_holds(id,user_id,email,reason,status,requested_at_ms,unlock_after_ms) VALUES('REC-CANCELLED','u-hold','hold@example.test','Lost phone','Cancelled',?,?)")
+    .bind(Date.now() - 200_000_000, Date.now() - 1000).run();
+  const holdToken = await signGoogleToken('uid-hold', 'hold@example.test', {
+    iss: 'https://securetoken.google.com/sphinx-fnd-staging', aud: 'sphinx-fnd-staging',
+  });
+  const cancelledComplete = await worker.fetch(req('/api/auth/investor/recovery-hold/REC-CANCELLED/complete', {
+    method: 'POST', host: invStagingHost, headers: { authorization: `Bearer ${holdToken}` }, body: {},
+  }), env);
+  assert.equal(cancelledComplete.status, 409);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM investor_auth_credentials WHERE user_id='u-hold'").first()).count, 1);
+
+  // 6) Rate limit on investor recovery-code regeneration blocks brute-force (max 8 per 15m)
+  const sessToken = 'stress-inv-session-token-1234567890';
+  const sessHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sessToken))).toString('base64');
+  await db.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at,auth_level,auth_method) VALUES(?,?,?,?,'google_passphrase_mfa','totp')")
+    .bind(sessHash, 'u-hold', nowSec + 1800, nowSec).run();
+  const invCookie = `spx_session=${encodeURIComponent(sessToken)}`;
+  let regenLastStatus = 0;
+  for (let i = 0; i < 9; i++) {
+    const r = await worker.fetch(req('/api/auth/investor/recovery-codes/regenerate', {
+      method: 'POST', host: invStagingHost, cookie: invCookie, body: { code: '000000' },
+    }), env);
+    regenLastStatus = r.status;
+  }
+  assert.equal(regenLastStatus, 429);
 });

@@ -397,6 +397,17 @@ function securityHeaders(response, hostname, env) {
 async function handleRequest(request, env, ctx) {
     const url = new URL(request.url);
 
+    // Never serve the site or APIs from a workers.dev hostname.
+    if (url.hostname.toLowerCase().endsWith('.workers.dev')) {
+      if (url.pathname.startsWith('/api/')) {
+        return json({ error: 'Not found.' }, 404);
+      }
+      const target = new URL('https://sphinxfnd.org');
+      target.pathname = url.pathname;
+      target.search = url.search;
+      return Response.redirect(target.toString(), 308);
+    }
+
     const legacyHostRedirects = {
       'spx.sphinxfnd.org': 'investor.sphinxfnd.org',
       'adm.sphinxfnd.org': 'treasury.sphinxfnd.org',

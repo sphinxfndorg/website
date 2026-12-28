@@ -72,7 +72,11 @@ export function AccountLinkPage() {
       const result = await beginGoogleSignIn();
       await acceptGoogleUser(result.user);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to start Google sign-in.');
+      if (cause instanceof PortalApiError) {
+        setError(cause.code ? `${cause.message} (${cause.code})` : cause.message);
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Unable to start Google sign-in.');
+      }
     } finally {
       setBusy(false);
     }
