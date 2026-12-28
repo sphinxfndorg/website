@@ -282,9 +282,7 @@ export default function App() {
   const portalPrefix = '/ico-portal';
   const isPortalPath = pathname === portalPrefix || pathname.startsWith(`${portalPrefix}/`);
   const basename = isPortalPath ? portalPrefix : '/';
-  const absoluteSiteOrigin = window.location.hostname.includes('staging')
-    ? 'https://website-staging.sphinxfnd.workers.dev'
-    : 'https://sphinxfnd.org';
+  const absoluteSiteOrigin = 'https://sphinxfnd.org';
   return (
     <ThemeProvider>
       <LanguageProvider>
