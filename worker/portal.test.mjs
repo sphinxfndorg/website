@@ -844,6 +844,13 @@ test('portal Firebase session rejects malformed claims, unsupported providers, d
   firebaseAccountOverride = null;
   turnstileOverride = null;
   assert.equal(db.raw.prepare('SELECT firebase_uid FROM users WHERE email=?').get(identity.email).firebase_uid, null);
+
+  // Real Firebase accounts:lookup responses omit disabled (and sometimes validSince) for active users.
+  firebaseAccountOverride = { body: { users: [{ localId: identity.uid, email: identity.email, emailVerified: true }] } };
+  const activeOmittedFields = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization(identity.email, { provider: 'google.com' }), body: {} });
+  assert.equal(activeOmittedFields.response.status, 403);
+  assert.equal(activeOmittedFields.value.code, 'INVESTOR_ENROLLMENT_REQUIRED');
+  firebaseAccountOverride = null;
 });
 
 test('Worker password and reset-link API endpoints are removed', async () => {

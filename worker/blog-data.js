@@ -129,10 +129,10 @@ export async function verifyFirebaseAccountStatus(identity, idToken, env) {
   } catch {
     return { status: 503, code: 'identity_check_unavailable', error: 'Firebase account status could not be verified.' };
   }
-  const validSince = Number(account?.validSince);
+  const validSince = account?.validSince === undefined ? 0 : Number(account.validSince);
   if (!account || account.localId !== identity.uid || typeof account.email !== 'string'
     || account.email.trim().toLowerCase() !== identity.email || account.emailVerified !== true
-    || account.disabled !== false || !Number.isFinite(validSince)) {
+    || (account.disabled !== undefined && account.disabled !== false) || !Number.isFinite(validSince) || validSince < 0) {
     return { status: 401, code: 'invalid_identity', error: 'A valid, active Firebase Google sign-in is required.' };
   }
   if (identity.authTime < validSince) return { status: 401, code: 'revoked_identity', error: 'This Firebase session was revoked. Sign in with Google again.' };
