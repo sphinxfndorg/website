@@ -120,41 +120,59 @@ function PortalRouter() {
   }
 
   if (!authChecked) {
-    return <div className="min-h-screen bg-[#070B14] flex items-center justify-center text-sm text-slate-400">Checking your session…</div>;
+    return (
+      <>
+        <Navbar absoluteSiteOrigin="https://sphinxfnd.org" />
+        <div className="min-h-screen bg-[#070B14] flex items-center justify-center text-sm text-slate-400">Checking your session…</div>
+      </>
+    );
   }
 
   if (stagingPortalHost && !stagingAuthEnabled) {
-    if (location.pathname === '/identity-bootstrap') return <StagingIdentityBootstrap />;
+    if (location.pathname === '/identity-bootstrap') {
+      return (
+        <>
+          <Navbar absoluteSiteOrigin="https://sphinxfnd.org" />
+          <StagingIdentityBootstrap />
+        </>
+      );
+    }
     return (
-      <main className="min-h-[calc(100vh-5rem)] bg-[#070B14] px-6 py-24 text-slate-100">
-        <section className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-[#0d111b] p-8 text-center">
-          <h1 className="text-2xl font-semibold">Staging sign-in is paused</h1>
-          <p className="mt-4 text-sm leading-6 text-slate-400">
-            Investor and Treasury sign-in remain disabled until the staging Owner UID allowlist is configured and staging authentication is enabled.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm">
-            <a className="text-cyan-300 underline" href="/identity-bootstrap">Staging UID identity check</a>
-            <a className="text-slate-300 underline" href="https://sphinxfnd.org/">Return to sphinxfnd.org</a>
-          </div>
-        </section>
-      </main>
+      <>
+        <Navbar absoluteSiteOrigin="https://sphinxfnd.org" />
+        <main className="min-h-[calc(100vh-5rem)] bg-[#070B14] px-6 py-24 text-slate-100">
+          <section className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-[#0d111b] p-8 text-center">
+            <h1 className="text-2xl font-semibold">Staging sign-in is paused</h1>
+            <p className="mt-4 text-sm leading-6 text-slate-400">
+              Investor and Treasury sign-in remain disabled until the staging Owner UID allowlist is configured and staging authentication is enabled.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm">
+              <a className="text-cyan-300 underline" href="/identity-bootstrap">Staging UID identity check</a>
+              <a className="text-slate-300 underline" href="https://sphinxfnd.org/">Return to sphinxfnd.org</a>
+            </div>
+          </section>
+        </main>
+      </>
     );
   }
 
   if (!session.isAuthenticated) {
     return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={adminHost ? <Navigate to="/login" replace /> : <AccountLinkPage />} />
-        <Route path="/invite/:token" element={<Navigate to="/register" replace />} />
-        <Route path="/reset-password/:token" element={<Navigate to="/login?reset=1" replace />} />
-        <Route
-          path="*"
-          element={<Navigate to={adminHost
-            ? `/login?redirect=${encodeURIComponent(returnPathWithoutAdminQuery)}`
-            : `/login?redirect=${encodeURIComponent(returnPathWithoutAdminQuery)}`} replace />}
-        />
-      </Routes>
+      <>
+        <Navbar absoluteSiteOrigin="https://sphinxfnd.org" />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={adminHost ? <Navigate to="/login" replace /> : <AccountLinkPage />} />
+          <Route path="/invite/:token" element={<Navigate to="/register" replace />} />
+          <Route path="/reset-password/:token" element={<Navigate to="/login?reset=1" replace />} />
+          <Route
+            path="*"
+            element={<Navigate to={adminHost
+              ? `/login?redirect=${encodeURIComponent(returnPathWithoutAdminQuery)}`
+              : `/login?redirect=${encodeURIComponent(returnPathWithoutAdminQuery)}`} replace />}
+          />
+        </Routes>
+      </>
     );
   }
 
@@ -282,12 +300,10 @@ export default function App() {
   const portalPrefix = '/ico-portal';
   const isPortalPath = pathname === portalPrefix || pathname.startsWith(`${portalPrefix}/`);
   const basename = isPortalPath ? portalPrefix : '/';
-  const absoluteSiteOrigin = 'https://sphinxfnd.org';
   return (
     <ThemeProvider>
       <LanguageProvider>
         <BrowserRouter basename={basename}>
-          <Navbar absoluteSiteOrigin={absoluteSiteOrigin} />
           <PortalRouter />
         </BrowserRouter>
       </LanguageProvider>
