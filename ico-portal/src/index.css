@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source "../../main/src/components/Navbar.tsx";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Outfit", system-ui, -apple-system, sans-serif;
@@ -6,10 +8,40 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --bg-canvas: #f6f7fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eef1f7;
+  --border-subtle: #dde2ee;
+  --border-strong: #c2cadb;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent-cyan: #0891b2;
+}
+
+.dark {
+  --bg-canvas: #07080d;
+  --bg-surface: #0d1018;
+  --bg-elevated: #141926;
+  --border-subtle: #1e2536;
+  --border-strong: #2d374e;
+  --text-primary: #f1f5f9;
+  --text-secondary: #a1aec4;
+  --text-muted: #6e7d98;
+  --accent-cyan: #22d3ee;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
-    color-scheme: dark;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
   }
 
   h1, h2, h3, h4, .font-display {

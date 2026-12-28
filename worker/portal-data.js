@@ -18,7 +18,7 @@ import {
   resolveExpectedTokenContractForNetwork,
   verifyDepositOnChain,
 } from './ico-checkout.js';
-import { enforceOwnerPasskeyIfRequired, handleGovernanceRoutes } from './governance.js';
+import { consumeOwnerActionGrant, enforceOwnerPasskeyIfRequired, handleGovernanceRoutes } from './governance.js';
 import {
   buildOpsStatusSnapshot,
   checkOpsRateLimit,
@@ -677,6 +677,10 @@ export async function handlePortalData(request, env, url, user) {
   }
 
   if (url.pathname === '/api/auth/me') return null;
+  if (user?.role === 'admin' && url.pathname.startsWith('/api/admin/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method.toUpperCase())) {
+    const stepUp = await consumeOwnerActionGrant(request, env, user);
+    if (!stepUp.ok) return stepUp.response;
+  }
   if (
     url.pathname.startsWith('/api/auth/recovery-hold') ||
     url.pathname.startsWith('/api/auth/passkey') ||

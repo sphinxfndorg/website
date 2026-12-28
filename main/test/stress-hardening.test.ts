@@ -423,7 +423,7 @@ test('B: Recovery code replaces TOTP only, progressive lockout after 5 failures,
 
 test('C/F: Single Open batch rule, locked price after open, concurrent last-allocation buys, duplicate txHash, and server restart persistence', async () => {
   resetIcoStoreForTests();
-  const owner = await enrollFull('stress-owner-uid', 'foundersphinx@gmail.com');
+  const owner = await enrollFull('stress-owner-uid', 'owner@example.test');
   const approver2 = await enrollFull('stress-approver2-uid', 'approver2@example.com');
   const today = new Date().toISOString().slice(0, 10);
 
@@ -780,7 +780,7 @@ test('D/F: Live BTC checkout derives unique watch-only bc1q addresses, rejects x
   assert.throws(() => normalizeWatchOnlyXpub(testXprv));
   assert.equal(normalizeWatchOnlyXpub(testXpub).hrp, 'bc');
 
-  const owner = await enrollFull('btc-owner', 'foundersphinx@gmail.com');
+  const owner = await enrollFull('btc-owner', 'owner@example.test');
   const approver2 = await enrollFull('btc-approver2', 'approver2@example.com');
   const alice = await enrollFull('btc-alice', 'btc-alice@example.com');
   const bob = await enrollFull('btc-bob', 'btc-bob@example.com');
@@ -1208,7 +1208,7 @@ test('Multi-asset live routes: ZEC public notice + dual-source + gap limit 20, w
   const seed = crypto.createHash('sha256').update('sphinx-multi-route-seed').digest();
   const xpub = HDKey.fromMasterSeed(seed).publicExtendedKey;
 
-  const owner = await enrollFull('ma-owner', 'foundersphinx@gmail.com');
+  const owner = await enrollFull('ma-owner', 'owner@example.test');
   const approver2 = await enrollFull('ma-approver2', 'approver2@example.com');
   const alice = await enrollFull('ma-alice', 'ma-alice@example.com');
   const bob = await enrollFull('ma-bob', 'ma-bob@example.com');

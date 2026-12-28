@@ -1,5 +1,6 @@
 import { generateMnemonic, validateMnemonic } from '@scure/bip39';
 import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english.js';
+import { argon2idAsync } from '@noble/hashes/argon2.js';
 
 // Unbiased 32-character alphabet (excludes ambiguous I, O, 0, 1).
 // Because 256 % 32 === 0, byte & 31 produces uniform selection with zero modulo bias.
@@ -125,25 +126,23 @@ export function resolvePepperConfig(env) {
   };
 }
 
-async function computeHmacSha256(pepperSecret, message) {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(pepperSecret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
-  return b64urlEncode(sig);
-}
-
 export async function hashPepperedSecret(env, { purpose, system, subject, secret, salt = null }) {
   const cfg = resolvePepperConfig(env);
   if (!cfg.ok) throw new Error(cfg.error);
   const effectiveSalt = salt || randomToken(16);
   const version = cfg.active.version;
-  const payload = `SPHINX-AUTH-V1\0${purpose}\0${system}\0${subject}\0${effectiveSalt}\0${version}\0${secret}`;
-  const hash = await computeHmacSha256(cfg.active.secret, payload);
+  const saltBytes = Uint8Array.from(atob(effectiveSalt.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - effectiveSalt.length % 4) % 4)), (c) => c.charCodeAt(0));
+  const scopedSecret = `${purpose}\0${system}\0${subject}\0${cfg.active.secret}`;
+  const digest = await argon2idAsync(secret, saltBytes, {
+    t: 2,
+    m: 19 * 1024,
+    p: 1,
+    dkLen: 32,
+    key: scopedSecret,
+    asyncTick: 4,
+    maxmem: 32 * 1024 * 1024,
+  });
+  const hash = `$argon2id$v=19$m=19456,t=2,p=1$${effectiveSalt}$${b64urlEncode(digest)}`;
   return { hash, salt: effectiveSalt, pepperVersion: version };
 }
 
@@ -152,19 +151,24 @@ export async function verifyPepperedSecret(env, { purpose, system, subject, secr
   const cfg = resolvePepperConfig(env);
   if (!cfg.ok) throw new Error(cfg.error);
 
-  const tryMatch = async (pepperEntry) => {
-    if (!pepperEntry || pepperEntry.version !== storedPepperVersion) return false;
-    const payload = `SPHINX-AUTH-V1\0${purpose}\0${system}\0${subject}\0${salt}\0${pepperEntry.version}\0${secret}`;
-    const computed = await computeHmacSha256(pepperEntry.secret, payload);
-    return timingSafeEqualString(computed, storedHash);
-  };
+  if (storedHash.startsWith('$argon2id$')) {
+    const match = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$([A-Za-z0-9_-]{22})\$([A-Za-z0-9_-]{43})$/.exec(storedHash);
+    if (!match || match[1] !== salt) return { ok: false, needsRehash: false };
+    const pepper = [cfg.active, cfg.previous].find((entry) => entry?.version === storedPepperVersion);
+    if (!pepper) return { ok: false, needsRehash: false };
+    const saltBytes = Uint8Array.from(atob(salt.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - salt.length % 4) % 4)), (c) => c.charCodeAt(0));
+    const digest = await argon2idAsync(secret, saltBytes, {
+      t: 2,
+      m: 19 * 1024,
+      p: 1,
+      dkLen: 32,
+      key: `${purpose}\0${system}\0${subject}\0${pepper.secret}`,
+      asyncTick: 4,
+      maxmem: 32 * 1024 * 1024,
+    });
+    return { ok: timingSafeEqualString(b64urlEncode(digest), match[2]), needsRehash: pepper !== cfg.active };
+  }
 
-  if (await tryMatch(cfg.active)) {
-    return { ok: true, needsRehash: false };
-  }
-  if (cfg.previous && await tryMatch(cfg.previous)) {
-    return { ok: true, needsRehash: true };
-  }
   return { ok: false, needsRehash: false };
 }
 

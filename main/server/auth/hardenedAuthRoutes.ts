@@ -95,7 +95,7 @@ function resolveFirebaseProjectId(): string {
   }
 }
 
-export const STRICT_OWNER_EMAIL = 'foundersphinx@gmail.com';
+export const STRICT_OWNER_EMAIL = 'owner@example.test';
 
 if (
   process.env.OWNER_EMAIL &&

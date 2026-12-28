@@ -370,34 +370,37 @@ function derEcdsaToP1363(sig) {
   return concatBytes(r, s);
 }
 
-function resolveRpIdAndOrigin(request, env) {
+export function resolveRpIdAndOrigin(request, env) {
   const url = new URL(request.url);
-  const configuredRpId = typeof env?.WEBAUTHN_RP_ID === 'string' && env.WEBAUTHN_RP_ID.trim()
-    ? env.WEBAUTHN_RP_ID.trim().toLowerCase()
-    : url.hostname.toLowerCase();
-  const origin = url.origin;
-  return { rpId: configuredRpId, origin };
+  const expectedHost = env?.APP_ENV === 'staging' ? 'treasury-staging.sphinxfnd.org' : 'treasury.sphinxfnd.org';
+  const configuredRpId = typeof env?.WEBAUTHN_RP_ID === 'string' ? env.WEBAUTHN_RP_ID.trim().toLowerCase() : '';
+  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== expectedHost || configuredRpId !== expectedHost) return null;
+  return { rpId: expectedHost, origin: url.origin };
 }
 
 export async function enforceOwnerPasskeyIfRequired(env, user) {
-  const explicitRequired = env?.OWNER_REQUIRE_PASSKEY === 'true';
   const creds = await env.DB.prepare('SELECT id, last_used_at FROM webauthn_credentials WHERE user_id=?').bind(user.id).all();
   const rows = creds.results || [];
-  if (rows.length === 0) {
-    if (explicitRequired) {
-      return { ok: false, response: fail('Enroll an owner passkey before performing this action.', 403, 'PASSKEY_ENROLLMENT_REQUIRED') };
-    }
-    return { ok: true };
-  }
+  if (rows.length < 2) return { ok: false, response: fail('Two distinct Owner passkeys are required.', 403, 'PASSKEY_ENROLLMENT_REQUIRED') };
+  return { ok: true };
+}
+
+export async function consumeOwnerActionGrant(request, env, user) {
+  if (user?.role !== 'admin') return { ok: false, response: fail('Administrator access required.', 403) };
+  const method = request.method.toUpperCase();
+  const path = new URL(request.url).pathname;
+  const token = request.headers.get('X-Owner-Action-Grant') || '';
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || !path.startsWith('/api/admin/')) return { ok: true };
+  if (!token || token.length > 128) return { ok: false, response: fail('A fresh passkey assertion bound to this action is required.', 403, 'PASSKEY_STEPUP_REQUIRED') };
+  const bodyBytes = new Uint8Array(await request.clone().arrayBuffer());
+  const bodyHash = bytesToBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', bodyBytes)));
+  const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  const tokenHashText = bytesToBase64Url(new Uint8Array(tokenHash));
   const now = Date.now();
-  const hasFreshAssertion = rows.some((r) => {
-    if (!r.last_used_at) return false;
-    const ts = Date.parse(r.last_used_at);
-    return Number.isFinite(ts) && now - ts <= PASSKEY_STEPUP_WINDOW_MS;
-  });
-  if (!hasFreshAssertion) {
-    return { ok: false, response: fail('A recent passkey verification (within 15 minutes) is required for this sensitive action.', 403, 'PASSKEY_STEPUP_REQUIRED') };
-  }
+  const consumed = await env.DB.prepare(
+    'UPDATE owner_action_grants SET used_at_ms=? WHERE token_hash=? AND user_id=? AND action_method=? AND action_path=? AND action_body_hash=? AND used_at_ms IS NULL AND expires_at_ms>?',
+  ).bind(now, tokenHashText, user.id, method, path, bodyHash, now).run();
+  if (!consumed.meta?.changes) return { ok: false, response: fail('The passkey assertion is missing, expired, mismatched, or already used.', 403, 'PASSKEY_STEPUP_REQUIRED') };
   return { ok: true };
 }
 
@@ -718,26 +721,84 @@ export async function handleGovernanceRoutes(request, env, url, user, readJson) 
     return json({ ok: true, id: cancelHoldMatch[1], status: 'Cancelled' });
   }
 
+  if (url.pathname === '/api/auth/passkey/stepup/options' && request.method === 'POST') {
+    if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Administrator access required.', 403);
+    const resolved = resolveRpIdAndOrigin(request, env);
+    if (!resolved) return fail('WebAuthn is not configured for this exact Treasury host.', 503, 'WEBAUTHN_ORIGIN_NOT_CONFIGURED');
+    const body = await readJson(request, 4096);
+    const method = typeof body?.method === 'string' ? body.method.toUpperCase() : '';
+    const actionPath = typeof body?.path === 'string' ? body.path : '';
+    const actionBodyHash = typeof body?.bodyHash === 'string' ? body.bodyHash : '';
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || !actionPath.startsWith('/api/admin/') || actionPath.length > 320 || actionPath.includes('?') || actionPath.includes('..') || !/^[A-Za-z0-9_-]{43}$/.test(actionBodyHash)) {
+      return fail('Invalid Owner action binding.', 400, 'INVALID_ACTION_BINDING');
+    }
+    const creds = await env.DB.prepare('SELECT credential_id,transports_json FROM webauthn_credentials WHERE user_id=? ORDER BY created_at').bind(user.id).all();
+    const rows = creds.results || [];
+    if (rows.length < 2) return fail('Enroll two distinct Owner passkeys first.', 403, 'PASSKEY_ENROLLMENT_REQUIRED');
+    if (!await checkOpsRateLimit(env, `owner-stepup:${user.id}`, 20, 900)) return fail('Too many passkey requests. Try again later.', 429, 'RATE_LIMITED');
+    const challenge = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const id = `OWC-${crypto.randomUUID()}`;
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO webauthn_challenges(id,user_id,purpose,challenge,rp_id,origin,expires_at_ms,created_at_ms) VALUES(?,?,'authenticate',?,?,?,?,?)")
+        .bind(id, user.id, challenge, resolved.rpId, resolved.origin, now + WEBAUTHN_CHALLENGE_TTL_MS, now),
+      env.DB.prepare("INSERT INTO owner_passkey_challenges(id,user_id,purpose,challenge,rp_id,origin,action_method,action_path,action_body_hash,expires_at_ms,used_at_ms,created_at_ms) VALUES(?,?,'stepup',?,?,?,?,?,?,?,NULL,?)")
+        .bind(id, user.id, challenge, resolved.rpId, resolved.origin, method, actionPath, actionBodyHash, now + 60_000, now),
+    ]);
+    return json({ challengeId: id, options: { challenge, rpId: resolved.rpId, timeout: 60_000, userVerification: 'required', allowCredentials: rows.map((row) => ({ type: 'public-key', id: row.credential_id, transports: safeJson(row.transports_json, []) })) } });
+  }
+
+  if (url.pathname === '/api/auth/passkey/stepup/verify' && request.method === 'POST') {
+    if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Administrator access required.', 403);
+    const body = await readJson(request, 32_768);
+    const challengeId = typeof body?.challengeId === 'string' ? body.challengeId : '';
+    const challenge = await env.DB.prepare("SELECT * FROM owner_passkey_challenges WHERE id=? AND user_id=? AND purpose='stepup' AND used_at_ms IS NULL AND expires_at_ms>?")
+      .bind(challengeId, user.id, Date.now()).first();
+    if (!challenge) return fail('Owner action passkey challenge is invalid, expired, or already used.', 409, 'PASSKEY_CHALLENGE_INVALID');
+    const verifyUrl = new URL(request.url);
+    verifyUrl.pathname = '/api/auth/passkey/auth/verify';
+    const verifyRequest = new Request(verifyUrl, { method: 'POST', headers: request.headers, body: JSON.stringify({ challengeId, credential: body?.credential }) });
+    const verified = await handleGovernanceRoutes(verifyRequest, env, verifyUrl, user, readJson);
+    const verifiedValue = verified && await verified.json().catch(() => ({}));
+    if (!verified?.ok) return json(verifiedValue || { error: 'Passkey verification failed.' }, verified?.status || 401);
+    const consumed = await env.DB.prepare("UPDATE owner_passkey_challenges SET used_at_ms=? WHERE id=? AND user_id=? AND purpose='stepup' AND used_at_ms IS NULL AND expires_at_ms>?")
+      .bind(Date.now(), challengeId, user.id, Date.now()).run();
+    if (!consumed.meta?.changes) return fail('Owner action passkey challenge was already consumed.', 409, 'PASSKEY_CHALLENGE_CONSUMED');
+    const grant = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const grantHash = bytesToBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(grant))));
+    const now = Date.now();
+    await env.DB.prepare('INSERT INTO owner_action_grants(token_hash,user_id,action_method,action_path,action_body_hash,expires_at_ms,used_at_ms,created_at_ms) VALUES(?,?,?,?,?,?,NULL,?)')
+      .bind(grantHash, user.id, challenge.action_method, challenge.action_path, challenge.action_body_hash, now + 60_000, now).run();
+    return json({ ok: true, grant, expiresIn: 60 });
+  }
+
   // --- WebAuthn Passkeys (pure Web Crypto ES256 / RS256) ---
   if (url.pathname === '/api/auth/passkey' && request.method === 'GET') {
     if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Owner passkeys are available only to Treasury administrators.', 403);
     const rows = await env.DB.prepare(
       'SELECT id, credential_id AS credentialId, algorithm, sign_count AS signCount, label, created_at AS createdAt, last_used_at AS lastUsedAt FROM webauthn_credentials WHERE user_id=? ORDER BY created_at DESC',
     ).bind(user.id).all();
-    return json({ passkeys: rows.results || [], requiredForOwnerActions: env?.OWNER_REQUIRE_PASSKEY === 'true' });
+    return json({ passkeys: rows.results || [], requiredForOwnerActions: true, minimumOwnerPasskeys: 2 });
   }
 
   if (url.pathname === '/api/auth/passkey/register/options' && request.method === 'POST') {
     if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Owner passkeys are available only to Treasury administrators.', 403);
     if (!await checkOpsRateLimit(env, `passkey-reg:${user.id}`, 10, 900)) return fail('Too many passkey requests. Try again later.', 429, 'RATE_LIMITED');
-    const { rpId, origin } = resolveRpIdAndOrigin(request, env);
+    const resolved = resolveRpIdAndOrigin(request, env);
+    if (!resolved) return fail('WebAuthn is not configured for this exact Treasury host.', 503, 'WEBAUTHN_ORIGIN_NOT_CONFIGURED');
+    const { rpId, origin } = resolved;
+    const existing = await env.DB.prepare('SELECT credential_id FROM webauthn_credentials WHERE user_id=?').bind(user.id).all();
+    if ((existing.results || []).length >= 2) return fail('The two required Owner passkeys are already enrolled.', 409, 'PASSKEY_LIMIT_REACHED');
     const challenge = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
     const id = `WCH-${crypto.randomUUID()}`;
     const now = Date.now();
     await env.DB.prepare(
       "INSERT INTO webauthn_challenges (id, user_id, purpose, challenge, rp_id, origin, expires_at_ms, created_at_ms) VALUES (?, ?, 'register', ?, ?, ?, ?, ?)",
     ).bind(id, user.id, challenge, rpId, origin, now + WEBAUTHN_CHALLENGE_TTL_MS, now).run();
-    const existing = await env.DB.prepare('SELECT credential_id FROM webauthn_credentials WHERE user_id=?').bind(user.id).all();
     return json({
       challengeId: id,
       options: {
@@ -762,6 +823,7 @@ export async function handleGovernanceRoutes(request, env, url, user, readJson) 
 
   if (url.pathname === '/api/auth/passkey/register/verify' && request.method === 'POST') {
     if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Owner passkeys are available only to Treasury administrators.', 403);
     const body = await readJson(request, 65_536);
     const challengeId = typeof body?.challengeId === 'string' ? body.challengeId : '';
     const label = typeof body?.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 80) : 'Owner Passkey';
@@ -822,13 +884,19 @@ export async function handleGovernanceRoutes(request, env, url, user, readJson) 
       const transports = Array.isArray(cred.response.transports)
         ? cred.response.transports.filter((t) => typeof t === 'string').slice(0, 8)
         : [];
-      await env.DB.batch([
+      const insertResults = await env.DB.batch([
         env.DB.prepare(
           `INSERT INTO webauthn_credentials (id, user_id, credential_id, public_key_spki, algorithm, sign_count, label, transports_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(recordId, user.id, credentialId, bytesToBase64Url(spki), algorithm, signCount, label, JSON.stringify(transports), nowIso()),
-        auditStatement(env, user, 'Registered Passkey', recordId, `Registered ${algorithm} passkey (${label}).`),
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE (SELECT COUNT(*) FROM webauthn_credentials WHERE user_id=?) < 2`,
+        ).bind(recordId, user.id, credentialId, bytesToBase64Url(spki), algorithm, signCount, label, JSON.stringify(transports), nowIso(), user.id),
+        env.DB.prepare(
+          `INSERT INTO audit_events (timestamp, actor_user_id, actor_email, action, target_id, details)
+           SELECT ?, ?, ?, 'Registered Passkey', ?, ?
+            WHERE EXISTS (SELECT 1 FROM webauthn_credentials WHERE id=? AND user_id=?)`,
+        ).bind(nowIso(), user.id, user.email, recordId, `Registered ${algorithm} passkey (${label}).`, recordId, user.id),
       ]);
+      if (!insertResults[0]?.meta?.changes) return fail('The two required Owner passkeys are already enrolled.', 409, 'PASSKEY_LIMIT_REACHED');
       return json({ ok: true, id: recordId, credentialId, algorithm, label }, 201);
     } catch (error) {
       const msg = error?.message || '';
@@ -839,8 +907,11 @@ export async function handleGovernanceRoutes(request, env, url, user, readJson) 
 
   if (url.pathname === '/api/auth/passkey/auth/options' && request.method === 'POST') {
     if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Owner passkeys are available only to Treasury administrators.', 403);
     if (!await checkOpsRateLimit(env, `passkey-auth:${user.id}`, 20, 900)) return fail('Too many passkey verification requests. Try again later.', 429, 'RATE_LIMITED');
-    const { rpId, origin } = resolveRpIdAndOrigin(request, env);
+    const resolved = resolveRpIdAndOrigin(request, env);
+    if (!resolved) return fail('WebAuthn is not configured for this exact Treasury host.', 503, 'WEBAUTHN_ORIGIN_NOT_CONFIGURED');
+    const { rpId, origin } = resolved;
     const creds = await env.DB.prepare('SELECT credential_id, transports_json FROM webauthn_credentials WHERE user_id=?').bind(user.id).all();
     const rows = creds.results || [];
     if (rows.length === 0) return fail('No passkey is enrolled for this account.', 404);
@@ -868,6 +939,7 @@ export async function handleGovernanceRoutes(request, env, url, user, readJson) 
 
   if (url.pathname === '/api/auth/passkey/auth/verify' && request.method === 'POST') {
     if (!user) return fail('Authentication required.', 401);
+    if (!admin) return fail('Owner passkeys are available only to Treasury administrators.', 403);
     const body = await readJson(request, 32_768);
     const challengeId = typeof body?.challengeId === 'string' ? body.challengeId : '';
     const cred = body?.credential;

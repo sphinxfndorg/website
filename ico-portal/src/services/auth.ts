@@ -1,4 +1,5 @@
 import type { UserRole } from '../types/spx';
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 import { portalRequest } from './portalApi';
 import { firebaseSignOut } from './firebase';
 
@@ -28,18 +29,6 @@ export const portalAuth = {
       headers: { Authorization: `Bearer ${idToken}` },
       body: JSON.stringify({}),
     }),
-  bootstrapAdmin: (idToken: string, setupToken: string) =>
-    portalRequest<{ secret: string; otpauthUrl: string; expiresIn: number }>('/api/auth/bootstrap-admin', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ setupToken }),
-    }),
-  startAdminEnrollment: (idToken: string, setupToken: string) =>
-    portalRequest<{ secret: string; otpauthUrl: string; expiresIn: number }>('/api/auth/admin/mfa/enroll/start', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ setupToken }),
-    }),
   activateAdminEnrollment: (code: string) =>
     portalRequest<{ ok: true; recoveryCodes: string[]; entropyBits?: number }>('/api/auth/admin/mfa/enroll/activate', {
       method: 'POST',
@@ -51,10 +40,39 @@ export const portalAuth = {
       { method: 'POST', body: JSON.stringify({ code }) }
     ),
   completeAdminMfa: (code: string) =>
-    portalRequest<{ ok: true; csrfToken: string }>('/api/auth/admin/mfa/verify', {
+    portalRequest<{ ok: true; csrfToken?: string; passkeyRequired?: boolean }>('/api/auth/admin/mfa/verify', {
       method: 'POST',
       body: JSON.stringify({ code }),
     }),
+  verifyOwnerPassphrase: (passphrase: string) =>
+    portalRequest<{ ok: true; mfaRequired: true }>('/api/auth/admin/passphrase/verify', {
+      method: 'POST',
+      body: JSON.stringify({ passphrase }),
+    }),
+  ownerRegisterStart: (idToken: string) =>
+    portalRequest<{ flowStep: string; passphrase?: string; email: string; secret?: string; otpauthUrl?: string; existingAuthenticator?: boolean; recoveryCodes?: string[]; enrolledPasskeys?: number; requiredPasskeys?: number }>('/api/auth/owner/register/start', {
+      method: 'POST', headers: { Authorization: `Bearer ${idToken}` }, body: JSON.stringify({}),
+    }),
+  ownerRegisterVerifyPassphrase: (passphrase: string, downloaded: boolean) =>
+    portalRequest<{ registered?: boolean; loginRequired?: boolean; flowStep?: string; secret?: string; otpauthUrl?: string; existingAuthenticator?: boolean }>('/api/auth/owner/register/passphrase/verify', {
+      method: 'POST', body: JSON.stringify({ passphrase, downloaded }),
+    }),
+  ownerRegisterVerifyTotp: (code: string) =>
+    portalRequest<{ flowStep: 'codes_pending'; recoveryCodes: string[] }>('/api/auth/owner/register/totp/verify', {
+      method: 'POST', body: JSON.stringify({ code }),
+    }),
+  ownerRegisterComplete: (downloaded: boolean, confirmed: boolean) =>
+    portalRequest<{ registered?: boolean; loginRequired?: boolean; flowStep?: 'passkeys_pending'; enrolledPasskeys?: number; requiredPasskeys?: number }>('/api/auth/owner/register/complete', {
+      method: 'POST', body: JSON.stringify({ downloaded, confirmed }),
+    }),
+  ownerRegisterPasskeyOptions: () => portalRequest<{ challengeId: string; options: PublicKeyCredentialCreationOptionsJSON }>('/api/auth/owner/register/passkeys/options', { method: 'POST', body: JSON.stringify({}) }),
+  ownerRegisterPasskeyVerify: (challengeId: string, credential: RegistrationResponseJSON, label: string) =>
+    portalRequest<{ ok: true; enrolledPasskeys: number; requiredPasskeys: 2 }>('/api/auth/owner/register/passkeys/verify', { method: 'POST', body: JSON.stringify({ challengeId, credential, label }) }),
+  ownerLoginPasskeyOptions: () => portalRequest<{ challengeId: string; options: PublicKeyCredentialRequestOptionsJSON | PublicKeyCredentialCreationOptionsJSON; passkeyEnrollmentRequired: boolean; enrolledPasskeys: number; requiredPasskeys: 2 }>('/api/auth/owner/login/passkey/options', { method: 'POST', body: JSON.stringify({}) }),
+  ownerLoginPasskeyVerify: (challengeId: string, credential: AuthenticationResponseJSON | RegistrationResponseJSON, label = 'Owner passkey') =>
+    portalRequest<{ ok?: true; user?: PortalUser; csrfToken?: string; passkeyEnrollmentRequired?: boolean; enrolledPasskeys?: number; requiredPasskeys?: number }>('/api/auth/owner/login/passkey/verify', { method: 'POST', body: JSON.stringify({ challengeId, credential, label }) }),
+  ownerRecoveryRequest: (idToken: string) => portalRequest<{ id: string; status: 'held'; holdHours: 24; unlockAfter: string }>('/api/auth/owner/recovery/request', { method: 'POST', headers: { Authorization: `Bearer ${idToken}` }, body: JSON.stringify({}) }),
+  ownerRecoveryComplete: (idToken: string, id: string) => portalRequest<{ ok: true; reRegistrationRequired: true }>('/api/auth/owner/recovery/complete', { method: 'POST', headers: { Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ id }) }),
 
   // Investor 4-step registration (strict server state machine)
   investorRegisterStart: (idToken: string) =>

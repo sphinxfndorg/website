@@ -101,7 +101,7 @@ export function sanitizeAuditDetails(details, maxLength = 1000) {
 export function validateWorkerConfig(env, { requireCrypto = true } = {}) {
   const missing = [];
   if (!env || typeof env !== 'object') {
-    return { ok: false, missing: ['DB', 'FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'BOOTSTRAP_ADMIN_EMAIL', 'MFA_ENCRYPTION_KEY', 'AUTH_PEPPER', 'AUTH_PEPPER_VERSION'] };
+    return { ok: false, missing: ['DB', 'FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'MFA_ENCRYPTION_KEY', 'AUTH_PEPPER', 'AUTH_PEPPER_VERSION'] };
   }
   if (!env.DB || typeof env.DB.prepare !== 'function') missing.push('DB');
   if (typeof env.FIREBASE_PROJECT_ID !== 'string' || !env.FIREBASE_PROJECT_ID.trim()) {
@@ -109,10 +109,6 @@ export function validateWorkerConfig(env, { requireCrypto = true } = {}) {
   }
   if (typeof env.FIREBASE_WEB_API_KEY !== 'string' || !env.FIREBASE_WEB_API_KEY.trim()) {
     missing.push('FIREBASE_WEB_API_KEY');
-  }
-  const bootstrapEmail = typeof env.BOOTSTRAP_ADMIN_EMAIL === 'string' ? env.BOOTSTRAP_ADMIN_EMAIL.trim() : '';
-  if (!bootstrapEmail || !EMAIL_RE.test(bootstrapEmail)) {
-    missing.push('BOOTSTRAP_ADMIN_EMAIL');
   }
   if (requireCrypto) {
     const mfaKey = typeof env.MFA_ENCRYPTION_KEY === 'string' ? env.MFA_ENCRYPTION_KEY : '';
@@ -152,11 +148,7 @@ export function alertProviderConfigured(env) {
 }
 
 export function resolveAlertRecipients(env) {
-  const raw = typeof env?.ALERT_ADMIN_EMAILS === 'string' && env.ALERT_ADMIN_EMAILS.trim()
-    ? env.ALERT_ADMIN_EMAILS
-    : typeof env?.BOOTSTRAP_ADMIN_EMAIL === 'string'
-      ? env.BOOTSTRAP_ADMIN_EMAIL
-      : '';
+  const raw = typeof env?.ALERT_ADMIN_EMAILS === 'string' ? env.ALERT_ADMIN_EMAILS : '';
   const list = raw
     .split(',')
     .map((e) => e.trim().toLowerCase())

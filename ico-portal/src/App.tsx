@@ -29,16 +29,53 @@ import { portalAuth } from './services/auth';
 import { portalRequest } from './services/portalApi';
 import { AccountLinkPage } from './pages/auth/AccountLinkPage';
 import { getSafeReturnPath } from './utils/portalLinks';
-import { PortalNavbar } from './components/layout/PortalNavbar';
+import { Navbar } from '../../main/src/components/Navbar';
+import { ThemeProvider } from '../../main/src/context/ThemeContext';
+import { LanguageProvider } from '../../main/src/context/LanguageContext';
+import { beginGoogleSignIn, firebaseSignOut } from './services/firebase';
 
 const ADMIN_HOSTS = new Set(['treasury.sphinxfnd.org', 'treasury-staging.sphinxfnd.org']);
+
+function StagingIdentityBootstrap() {
+  const [uid, setUid] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const signIn = async () => {
+    setBusy(true); setError('');
+    try {
+      const result = await beginGoogleSignIn();
+      setUid(result.user.uid);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Staging Google sign-in failed.');
+    } finally { setBusy(false); }
+  };
+  const signOut = async () => { await firebaseSignOut(); setUid(''); };
+  return <main className="min-h-screen bg-[#070B14] px-6 py-24 text-slate-100"><section className="mx-auto max-w-xl rounded-2xl border border-slate-800 bg-[#0d111b] p-8">
+    <h1 className="text-2xl font-semibold">Staging Owner identity check</h1>
+    <p className="mt-3 text-sm leading-6 text-slate-400">This signs in only to the staging Firebase project and displays its UID. It does not call portal auth or create a portal session. An empty Owner allowlist grants no Owner access.</p>
+    {uid ? <><label className="mt-6 block text-xs text-slate-400">Staging Firebase UID</label><code className="mt-2 block break-all rounded border border-slate-700 bg-black/30 p-3 text-sm">{uid}</code><button onClick={() => void signOut()} className="mt-4 text-sm text-cyan-300 underline">Sign out of staging Firebase</button></> : <button disabled={busy} onClick={() => void signIn()} className="mt-6 rounded-lg bg-cyan-300 px-5 py-3 font-semibold text-slate-950 disabled:opacity-60">{busy ? 'Waiting for Google…' : 'Sign in with Google to view staging UID'}</button>}
+    {error && <p role="alert" className="mt-4 text-sm text-rose-300">{error}</p>}
+  </section></main>;
+}
 
 function PortalRouter() {
   const session = useSpxStore((s) => s.session);
   const authenticateUser = useSpxStore((s) => s.authenticateUser);
   const location = useLocation();
   const adminHost = ADMIN_HOSTS.has(window.location.hostname.toLowerCase());
+  const portalHostname = window.location.hostname.toLowerCase();
+  const stagingPortalHost = (
+    ['investor-staging.sphinxfnd.org', 'treasury-staging.sphinxfnd.org'].includes(portalHostname) ||
+    (portalHostname.includes('staging') && portalHostname.endsWith('.workers.dev'))
+  );
   const [authChecked, setAuthChecked] = useState(false);
+  const [stagingAuthEnabled, setStagingAuthEnabled] = useState(!stagingPortalHost);
+  const returnPathWithoutAdminQuery = (() => {
+    const params = new URLSearchParams(location.search);
+    params.delete('admin');
+    const query = params.toString();
+    return `${location.pathname}${query ? `?${query}` : ''}`;
+  })();
 
   useEffect(() => {
     if (!adminHost) return;
@@ -53,35 +90,69 @@ function PortalRouter() {
 
   useEffect(() => {
     let active = true;
-    portalAuth.current().then(async ({ user }) => {
-      if (!active) return;
-      authenticateUser(user);
-      const snapshot = await portalRequest<import('./store/useSpxStore').PortalSnapshot>('/api/portal');
-      if (active) useSpxStore.getState().setPortalSnapshot(snapshot);
-    }).catch(() => {
-      if (active) useSpxStore.getState().clearLocalSession();
-    }).finally(() => {
-      if (active) setAuthChecked(true);
-    });
+    const loadSession = async () => {
+      try {
+        if (stagingPortalHost) {
+          const response = await fetch('/api/firebase-config', { headers: { 'X-Portal-Request': '1' } });
+          const config = response.ok ? await response.json() as { portalAuthEnabled?: unknown } : null;
+          const enabled = config?.portalAuthEnabled === true;
+          if (!active) return;
+          setStagingAuthEnabled(enabled);
+          if (!enabled) return;
+        }
+        const { user } = await portalAuth.current();
+        if (!active) return;
+        authenticateUser(user);
+        const snapshot = await portalRequest<import('./store/useSpxStore').PortalSnapshot>('/api/portal');
+        if (active) useSpxStore.getState().setPortalSnapshot(snapshot);
+      } catch {
+        if (active) useSpxStore.getState().clearLocalSession();
+      } finally {
+        if (active) setAuthChecked(true);
+      }
+    };
+    void loadSession();
     return () => { active = false; };
-  }, [authenticateUser]);
+  }, [authenticateUser, stagingPortalHost]);
+
+  if (new URLSearchParams(location.search).has('admin')) {
+    return <Navigate to={returnPathWithoutAdminQuery} replace />;
+  }
 
   if (!authChecked) {
     return <div className="min-h-screen bg-[#070B14] flex items-center justify-center text-sm text-slate-400">Checking your session…</div>;
+  }
+
+  if (stagingPortalHost && !stagingAuthEnabled) {
+    if (location.pathname === '/identity-bootstrap') return <StagingIdentityBootstrap />;
+    return (
+      <main className="min-h-[calc(100vh-5rem)] bg-[#070B14] px-6 py-24 text-slate-100">
+        <section className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-[#0d111b] p-8 text-center">
+          <h1 className="text-2xl font-semibold">Staging sign-in is paused</h1>
+          <p className="mt-4 text-sm leading-6 text-slate-400">
+            Investor and Treasury sign-in remain disabled until the staging Owner UID allowlist is configured and staging authentication is enabled.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm">
+            <a className="text-cyan-300 underline" href="/identity-bootstrap">Staging UID identity check</a>
+            <a className="text-slate-300 underline" href="https://sphinxfnd.org/">Return to sphinxfnd.org</a>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   if (!session.isAuthenticated) {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={adminHost ? <Navigate to="/login?admin=1" replace /> : <AccountLinkPage />} />
+        <Route path="/register" element={adminHost ? <Navigate to="/login" replace /> : <AccountLinkPage />} />
         <Route path="/invite/:token" element={<Navigate to="/register" replace />} />
         <Route path="/reset-password/:token" element={<Navigate to="/login?reset=1" replace />} />
         <Route
           path="*"
           element={<Navigate to={adminHost
-            ? `/login?admin=1&redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`
-            : `/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`} replace />}
+            ? `/login?redirect=${encodeURIComponent(returnPathWithoutAdminQuery)}`
+            : `/login?redirect=${encodeURIComponent(returnPathWithoutAdminQuery)}`} replace />}
         />
       </Routes>
     );
@@ -211,10 +282,17 @@ export default function App() {
   const portalPrefix = '/ico-portal';
   const isPortalPath = pathname === portalPrefix || pathname.startsWith(`${portalPrefix}/`);
   const basename = isPortalPath ? portalPrefix : '/';
+  const absoluteSiteOrigin = window.location.hostname.includes('staging')
+    ? 'https://website-staging.sphinxfnd.workers.dev'
+    : 'https://sphinxfnd.org';
   return (
-    <BrowserRouter basename={basename}>
-      <PortalNavbar />
-      <PortalRouter />
-    </BrowserRouter>
+    <ThemeProvider>
+      <LanguageProvider>
+        <BrowserRouter basename={basename}>
+          <Navbar absoluteSiteOrigin={absoluteSiteOrigin} />
+          <PortalRouter />
+        </BrowserRouter>
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }

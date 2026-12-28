@@ -1823,7 +1823,7 @@ export function createIcoRouter() {
   });
 
   // ════════════════════════════════════════════════════════════════════════
-  // OWNER-ONLY ENDPOINTS (Strict foundersphinx@gmail.com + Passkey MFA session)
+  // OWNER-ONLY ENDPOINTS (Strict owner@example.test + Passkey MFA session)
   // ════════════════════════════════════════════════════════════════════════
   router.use('/owner', requireOwner);
 

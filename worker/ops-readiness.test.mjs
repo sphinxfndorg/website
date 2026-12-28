@@ -19,7 +19,7 @@ import {
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 
-const ADMIN_EMAIL = 'admin@example.test';
+const ADMIN_EMAIL = 'owner@example.test';
 const INVESTOR_A_EMAIL = 'investor-a@example.test';
 const INVESTOR_B_EMAIL = 'investor-b@example.test';
 const RESEND_TEST_KEY = 're_test_secret_key_DO_NOT_LEAK_1234567890';
@@ -34,6 +34,8 @@ const MIGRATION_FILES = [
   '../migrations/0006_worker_checkout_governance.sql',
   '../migrations/0007_investor_mfa_and_peppered_codes.sql',
   '../migrations/0008_ops_alerts_and_kill_switch.sql',
+  '../migrations/0009_owner_passphrase_auth.sql',
+  '../migrations/0010_owner_passkeys_and_stepup.sql',
 ];
 
 let migrations = [];
@@ -60,6 +62,12 @@ before(async () => {
   firebaseJwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'ops-test-key', alg: 'RS256', use: 'sig' };
   globalThis.fetch = async (input, init) => {
     const urlStr = String(input);
+    if (urlStr === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+      const form = new URLSearchParams(init?.body);
+      const token = form.get('response') || '';
+      const hostname = token.startsWith('ops-valid:') ? token.slice('ops-valid:'.length) : 'invalid.test';
+      return Response.json({ success: token === `ops-valid:${hostname}`, hostname, action: 'portal_auth' });
+    }
     if (urlStr === 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com') {
       return Response.json({ keys: [firebaseJwk] });
     }
@@ -172,6 +180,7 @@ function req(path, { method = 'GET', body, cookie = '', headers = {}, host = 'ht
   if (cookie) h.set('Cookie', cookie);
   if (method !== 'GET' && !h.has('X-Portal-Request')) h.set('X-Portal-Request', '1');
   if (method !== 'GET' && !h.has('Origin')) h.set('Origin', new URL(host).origin);
+  if (['/api/auth/session', '/api/auth/owner/register/start', '/api/auth/investor/register/start', '/api/auth/investor/login/start'].includes(path.split('?')[0]) && method === 'POST' && !h.has('X-Turnstile-Token')) h.set('X-Turnstile-Token', `ops-valid:${new URL(host).hostname}`);
   if (body !== undefined && !h.has('content-type')) h.set('content-type', 'application/json');
   return new Request(`${host}${path}`, {
     method,
@@ -194,9 +203,12 @@ beforeEach(() => {
     SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org',
     PORTAL_ORIGIN: 'https://investor.sphinxfnd.org',
     PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org',
+    WEBAUTHN_RP_ID: 'treasury.sphinxfnd.org',
     FIREBASE_PROJECT_ID: 'sphinx-fnd',
     FIREBASE_WEB_API_KEY: 'test-firebase-key',
-    BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL,
+    OWNER_FIREBASE_UIDS: 'uid-admin',
+    TURNSTILE_SECRET_KEY: 'ops-test-turnstile-secret-fixture',
+    BLOG_ADMIN_BOOTSTRAP_EMAIL: ADMIN_EMAIL,
     BLOG_REQUIRE_MFA: 'false',
     MFA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64url'),
     AUTH_PEPPER: PEPPER_TEST_VALUE,
@@ -214,37 +226,158 @@ beforeEach(() => {
   setWorkerPriceFeedForTests(null);
 });
 
+function p1363ToDer(raw) {
+  const encInt = (buf) => {
+    let i = 0; while (i < buf.length - 1 && buf[i] === 0) i++;
+    const s = buf.subarray(i);
+    const pad = (s[0] & 0x80) ? Buffer.concat([Buffer.from([0]), s]) : s;
+    return Buffer.concat([Buffer.from([0x02, pad.length]), pad]);
+  };
+  const body = Buffer.concat([encInt(raw.subarray(0, 32)), encInt(raw.subarray(32, 64))]);
+  return Buffer.concat([Buffer.from([0x30, body.length]), body]);
+}
+
+async function enrollOpsPasskey(flowCookie, label) {
+  const optsRes = await worker.fetch(req('/api/auth/owner/register/passkeys/options', {
+    method: 'POST', cookie: flowCookie, host: 'https://treasury.sphinxfnd.org', body: {},
+  }), env);
+  assert.equal(optsRes.status, 200, await optsRes.clone().text());
+  const opts = await optsRes.json();
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const xBytes = Buffer.from(jwk.x, 'base64url');
+  const yBytes = Buffer.from(jwk.y, 'base64url');
+  const coseKey = Buffer.concat([
+    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]), xBytes,
+    Buffer.from([0x22, 0x58, 0x20]), yBytes,
+  ]);
+  const credId = Buffer.from(`ops-cred-${crypto.randomUUID()}`);
+  const rpHash = createHash('sha256').update(opts.options.rp.id).digest();
+  const authData = Buffer.concat([rpHash, Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), Buffer.from([(credId.length >> 8) & 0xff, credId.length & 0xff]), credId, coseKey]);
+  const attestationObject = Buffer.concat([Buffer.from([0xa1, 0x68, ...Buffer.from('authData'), 0x58, authData.length]), authData]).toString('base64url');
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: opts.options.challenge, origin: 'https://treasury.sphinxfnd.org' })).toString('base64url');
+  const verifyRes = await worker.fetch(req('/api/auth/owner/register/passkeys/verify', {
+    method: 'POST', cookie: flowCookie, host: 'https://treasury.sphinxfnd.org',
+    body: { challengeId: opts.challengeId, label, credential: { response: { clientDataJSON, attestationObject } } },
+  }), env);
+  assert.equal(verifyRes.status, 201, await verifyRes.clone().text());
+  return { credentialId: credId.toString('base64url'), privateKey: pair.privateKey, signCount: 0 };
+}
+
+async function signOpsAssertion(passkey, challenge) {
+  const clientData = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: challenge.options.challenge, origin: 'https://treasury.sphinxfnd.org' }));
+  const count = ++passkey.signCount;
+  const authData = Buffer.concat([createHash('sha256').update(challenge.options.rpId).digest(), Buffer.from([0x05]), Buffer.from([count >>> 24, count >>> 16, count >>> 8, count])]);
+  const signed = Buffer.concat([authData, createHash('sha256').update(clientData).digest()]);
+  const sig = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, passkey.privateKey, signed));
+  return { id: passkey.credentialId, response: { clientDataJSON: clientData.toString('base64url'), authenticatorData: authData.toString('base64url'), signature: p1363ToDer(sig).toString('base64url') } };
+}
+
+async function stepUpGrant(admin, method, path, bodyObj) {
+  const bodyStr = JSON.stringify(bodyObj);
+  const bodyHash = createHash('sha256').update(bodyStr).digest('base64url');
+  const optsRes = await worker.fetch(req('/api/auth/passkey/stepup/options', {
+    method: 'POST', cookie: admin.cookie, host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken },
+    body: { method, path, bodyHash },
+  }), env);
+  assert.equal(optsRes.status, 200, await optsRes.clone().text());
+  const opts = await optsRes.json();
+  const assertion = await signOpsAssertion(admin.passkey, opts);
+  const verifyRes = await worker.fetch(req('/api/auth/passkey/stepup/verify', {
+    method: 'POST', cookie: admin.cookie, host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken },
+    body: { challengeId: opts.challengeId, credential: assertion },
+  }), env);
+  assert.equal(verifyRes.status, 200, await verifyRes.clone().text());
+  const verified = await verifyRes.json();
+  return verified.grant;
+}
+
 async function bootstrapAdmin() {
-  const token = 'A'.repeat(40);
-  const now = Math.floor(Date.now() / 1000);
-  await db.prepare("INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)")
-    .bind(await sha256(token), ADMIN_EMAIL, now + 600, now).run();
   const idToken = await signGoogleToken('uid-admin', ADMIN_EMAIL);
-  const start = await worker.fetch(req('/api/auth/bootstrap-admin', {
+  const start = await worker.fetch(req('/api/auth/owner/register/start', {
     method: 'POST',
-    body: { setupToken: token },
     headers: { authorization: `Bearer ${idToken}` },
+    host: 'https://treasury.sphinxfnd.org',
   }), env);
-  assert.equal(start.status, 200);
+  assert.equal(start.status, 200, await start.clone().text());
   const startBody = await start.json();
-  const cookie1 = mergeCookies('', start);
-  const code = await totpCode(startBody.secret);
-  const act = await worker.fetch(req('/api/auth/admin/mfa/enroll/activate', {
+  const flowCookie = mergeCookies('', start);
+  const passphrase = await worker.fetch(req('/api/auth/owner/register/passphrase/verify', {
     method: 'POST',
-    body: { code },
-    cookie: cookie1,
+    body: { passphrase: startBody.passphrase, downloaded: true },
+    cookie: flowCookie,
+    host: 'https://treasury.sphinxfnd.org',
   }), env);
-  assert.equal(act.status, 200);
-  const actBody = await act.json();
-  return { cookie: mergeCookies(cookie1, act), secret: startBody.secret, csrfToken: actBody.csrfToken };
+  assert.equal(passphrase.status, 200);
+  const passphraseBody = await passphrase.json();
+  const enroll = await worker.fetch(req('/api/auth/owner/register/totp/verify', {
+    method: 'POST',
+    body: { code: await totpCode(passphraseBody.secret) },
+    cookie: flowCookie,
+    host: 'https://treasury.sphinxfnd.org',
+  }), env);
+  assert.equal(enroll.status, 200);
+  const recovery = await worker.fetch(req('/api/auth/owner/register/complete', {
+    method: 'POST',
+    body: { downloaded: true, confirmed: true },
+    cookie: flowCookie,
+    host: 'https://treasury.sphinxfnd.org',
+  }), env);
+  assert.equal(recovery.status, 200);
+  const recoveryBody = await recovery.json();
+  assert.equal(recoveryBody.flowStep, 'passkeys_pending');
+  const pk1 = await enrollOpsPasskey(flowCookie, 'Ops Owner Passkey 1');
+  await enrollOpsPasskey(flowCookie, 'Ops Owner Passkey 2');
+  const completed = await worker.fetch(req('/api/auth/owner/register/complete', {
+    method: 'POST',
+    body: { downloaded: true, confirmed: true },
+    cookie: flowCookie,
+    host: 'https://treasury.sphinxfnd.org',
+  }), env);
+  assert.equal(completed.status, 200);
+  assert.equal((await completed.json()).registered, true);
+
+  const login = await worker.fetch(req('/api/auth/session', {
+    method: 'POST', headers: { authorization: `Bearer ${idToken}` }, host: 'https://treasury.sphinxfnd.org',
+  }), env);
+  assert.equal(login.status, 202);
+  const challengeCookie = mergeCookies('', login);
+  const checkedPhrase = await worker.fetch(req('/api/auth/admin/passphrase/verify', {
+    method: 'POST', body: { passphrase: startBody.passphrase }, cookie: challengeCookie, host: 'https://treasury.sphinxfnd.org',
+  }), env);
+  assert.equal(checkedPhrase.status, 200);
+  const verified = await worker.fetch(req('/api/auth/admin/mfa/verify', {
+    method: 'POST', body: { code: await totpCode(passphraseBody.secret, Date.now() + 30_000) }, cookie: challengeCookie, host: 'https://treasury.sphinxfnd.org',
+  }), env);
+  assert.equal(verified.status, 200);
+  assert.equal((await verified.json()).passkeyRequired, true);
+  const loginPkOptsRes = await worker.fetch(req('/api/auth/owner/login/passkey/options', {
+    method: 'POST', cookie: challengeCookie, host: 'https://treasury.sphinxfnd.org', body: {},
+  }), env);
+  assert.equal(loginPkOptsRes.status, 200);
+  const loginPkOpts = await loginPkOptsRes.json();
+  const loginAssertion = await signOpsAssertion(pk1, loginPkOpts);
+  const loginPkVerify = await worker.fetch(req('/api/auth/owner/login/passkey/verify', {
+    method: 'POST', cookie: challengeCookie, host: 'https://treasury.sphinxfnd.org',
+    body: { challengeId: loginPkOpts.challengeId, credential: loginAssertion },
+  }), env);
+  assert.equal(loginPkVerify.status, 200, await loginPkVerify.clone().text());
+  const cookie = mergeCookies('', loginPkVerify);
+  const csrfToken = cookie.match(/(?:^|;\s*)admin_mfa_csrf=([^;]+)/)?.[1] || '';
+  return { cookie, secret: passphraseBody.secret, csrfToken, passkey: pk1 };
 }
 
 async function inviteInvestor(admin, email, name, spifVerified = true) {
+  const payload = { email, name, country: 'US', investorType: 'Individual' };
+  const grant = await stepUpGrant(admin, 'POST', '/api/admin/investors', payload);
   const invRes = await worker.fetch(req('/api/admin/investors', {
     method: 'POST',
-    body: { email, name, country: 'US', investorType: 'Individual' },
+    body: payload,
     cookie: admin.cookie,
-    headers: { 'X-CSRF-Token': admin.csrfToken },
+    host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken, 'X-Owner-Action-Grant': grant },
   }), env);
   assert.equal(invRes.status, 201);
   const { investorId } = await invRes.json();
@@ -294,7 +427,7 @@ async function registerInvestor4Step(uid, email) {
   return { cookie, passphrase: b1.passphrase, totpSecret: b2.secret, recoveryCodes: b3.recoveryCodes };
 }
 
-test('migrations 0001-0008 apply cleanly to an empty local D1', async () => {
+test('migrations 0001-0010 apply cleanly to an empty local D1', async () => {
   const tables = db.raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name);
   for (const name of [
     'users', 'investors', 'sessions', 'sale_stages', 'investments', 'audit_events',
@@ -302,11 +435,82 @@ test('migrations 0001-0008 apply cleanly to an empty local D1', async () => {
     'treasury_proposals', 'recovery_holds', 'webauthn_credentials', 'webauthn_challenges',
     'investor_auth_credentials', 'investor_auth_flows', 'investor_recovery_codes',
     'alert_outbox', 'ops_error_events',
+    'owner_auth_flows',
   ]) {
     assert.ok(tables.includes(name), `missing table ${name}`);
   }
   const ks = await db.prepare("SELECT value_json FROM portal_config WHERE key='payment_kill_switch'").first();
   assert.deepEqual(JSON.parse(ks.value_json), { engaged: false, reason: '', updatedAt: null, updatedBy: null });
+});
+
+test('staging fails closed for portal auth and protected APIs while public reads remain available', async () => {
+  env.APP_ENV = 'staging';
+  env.PORTAL_AUTH_ENABLED = 'false';
+  env.SPIF_SITE_DOMAIN = 'investor-staging.sphinxfnd.org';
+  env.PORTAL_ORIGIN = 'https://investor-staging.sphinxfnd.org';
+  env.PORTAL_ADMIN_DOMAIN = 'treasury-staging.sphinxfnd.org';
+
+  const auth = await worker.fetch(req('/api/auth/session', {
+    method: 'POST',
+    host: 'https://investor-staging.sphinxfnd.org',
+    body: {},
+  }), env);
+  assert.equal(auth.status, 503);
+  assert.equal((await auth.json()).code, 'PORTAL_AUTH_DISABLED');
+
+  const protectedApi = await worker.fetch(req('/api/admin/ops/status', {
+    host: 'https://treasury-staging.sphinxfnd.org',
+  }), env);
+  assert.equal(protectedApi.status, 503);
+  assert.equal((await protectedApi.json()).code, 'PORTAL_AUTH_DISABLED');
+
+  const publicBlog = await worker.fetch(req('/api/blog', {
+    host: 'https://investor-staging.sphinxfnd.org',
+  }), env);
+  assert.equal(publicBlog.status, 200);
+});
+
+test('staging Firebase client and Worker configs are separate from production', async () => {
+  const workerConfig = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
+  const productionProjectId = workerConfig.vars.FIREBASE_PROJECT_ID;
+  const stagingProjectId = workerConfig.env.staging.vars.FIREBASE_PROJECT_ID;
+
+  assert.ok(productionProjectId);
+  assert.ok(stagingProjectId);
+  assert.notEqual(stagingProjectId, productionProjectId);
+  assert.equal(workerConfig.env.staging.vars.PORTAL_AUTH_ENABLED, 'true');
+  assert.equal(workerConfig.env.staging.vars.FIREBASE_AUTH_DOMAIN, `${stagingProjectId}.firebaseapp.com`);
+  const productionPublicConfig = await worker.fetch(req('/api/firebase-config', {
+    host: 'https://investor.sphinxfnd.org',
+  }), env);
+  assert.equal(productionPublicConfig.status, 200);
+  const prodConfigJson = await productionPublicConfig.json();
+  assert.equal(prodConfigJson.projectId, productionProjectId);
+  assert.equal(prodConfigJson.portalAuthEnabled, true);
+
+  env.APP_ENV = 'staging';
+  env.PORTAL_AUTH_ENABLED = 'false';
+  env.FIREBASE_PROJECT_ID = stagingProjectId;
+  env.FIREBASE_WEB_API_KEY = workerConfig.env.staging.vars.FIREBASE_WEB_API_KEY;
+  env.FIREBASE_AUTH_DOMAIN = workerConfig.env.staging.vars.FIREBASE_AUTH_DOMAIN;
+  env.FIREBASE_APP_ID = workerConfig.env.staging.vars.FIREBASE_APP_ID;
+  env.FIREBASE_STORAGE_BUCKET = workerConfig.env.staging.vars.FIREBASE_STORAGE_BUCKET;
+  env.FIREBASE_MESSAGING_SENDER_ID = workerConfig.env.staging.vars.FIREBASE_MESSAGING_SENDER_ID;
+  env.TURNSTILE_SITE_KEY = workerConfig.env.staging.vars.TURNSTILE_SITE_KEY;
+  const publicConfig = await worker.fetch(req('/api/firebase-config', {
+    host: 'https://investor-staging.sphinxfnd.org',
+  }), env);
+  assert.equal(publicConfig.status, 200);
+  const publicConfigJson = await publicConfig.json();
+  assert.equal(publicConfigJson.projectId, stagingProjectId);
+  assert.equal(publicConfigJson.turnstileSiteKey, '0x4AAAAAAHE7smpoyvUkBLob');
+  assert.equal(publicConfigJson.portalAuthEnabled, false);
+  assert.equal(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, 'treasury-staging.sphinxfnd.org');
+  assert.notEqual(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, workerConfig.vars.WEBAUTHN_RP_ID);
+  assert.notEqual(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, 'sphinxfnd.org');
+  const csp = publicConfig.headers.get('Content-Security-Policy') || '';
+  assert.ok(csp.includes('https://challenges.cloudflare.com'));
+  assert.ok(csp.includes('https://sphinx-fnd-staging.firebaseapp.com'));
 });
 
 test('migrations 0007-0008 safely upgrade a populated legacy 0001-0006 schema', async () => {
@@ -445,11 +649,24 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
   setStageSellersForTests({ public: [['public_ico_pool', 'Public Pool', '1000000']] });
   await db.prepare("UPDATE sale_stages SET status='Active', enabled=1, start_date='2020-01-01', end_date='2035-01-01' WHERE id='public'").run();
 
+  const ksOnBody = { engaged: true, reason: 'Routine emergency stop drill' };
+  const ksOnNoGrant = await worker.fetch(req('/api/admin/ops/kill-switch', {
+    method: 'POST',
+    cookie: admin.cookie,
+    host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken },
+    body: ksOnBody,
+  }), env);
+  assert.equal(ksOnNoGrant.status, 403);
+  assert.equal((await ksOnNoGrant.json()).code, 'PASSKEY_STEPUP_REQUIRED');
+
+  const ksOnGrant = await stepUpGrant(admin, 'POST', '/api/admin/ops/kill-switch', ksOnBody);
   const ksOn = await worker.fetch(req('/api/admin/ops/kill-switch', {
     method: 'POST',
     cookie: admin.cookie,
-    headers: { 'X-CSRF-Token': admin.csrfToken },
-    body: { engaged: true, reason: 'Routine emergency stop drill' },
+    host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken, 'X-Owner-Action-Grant': ksOnGrant },
+    body: ksOnBody,
   }), env);
   assert.equal(ksOn.status, 200);
 
@@ -461,11 +678,22 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
   assert.equal(blockedQuote.status, 503);
   assert.equal((await blockedQuote.json()).code, 'PAYMENT_KILL_SWITCH_ENGAGED');
 
+  const ksOffBody = { engaged: false, reason: 'Drill complete, resuming staging check' };
+  const ksOffReplay = await worker.fetch(req('/api/admin/ops/kill-switch', {
+    method: 'POST',
+    cookie: admin.cookie,
+    host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken, 'X-Owner-Action-Grant': ksOnGrant },
+    body: ksOffBody,
+  }), env);
+  assert.equal(ksOffReplay.status, 403);
+  const ksOffGrant = await stepUpGrant(admin, 'POST', '/api/admin/ops/kill-switch', ksOffBody);
   const ksOff = await worker.fetch(req('/api/admin/ops/kill-switch', {
     method: 'POST',
     cookie: admin.cookie,
-    headers: { 'X-CSRF-Token': admin.csrfToken },
-    body: { engaged: false, reason: 'Drill complete, resuming staging check' },
+    host: 'https://treasury.sphinxfnd.org',
+    headers: { 'X-CSRF-Token': admin.csrfToken, 'X-Owner-Action-Grant': ksOffGrant },
+    body: ksOffBody,
   }), env);
   assert.equal(ksOff.status, 200);
 
@@ -551,7 +779,7 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
   assert.equal(portalBody.paymentKillSwitch.engaged, false);
   assert.equal(portalBody.orders.length, 1);
 
-  const opsRes = await worker.fetch(req('/api/admin/ops/status', { cookie: admin.cookie }), env);
+  const opsRes = await worker.fetch(req('/api/admin/ops/status', { cookie: admin.cookie, host: 'https://treasury.sphinxfnd.org' }), env);
   assert.equal(opsRes.status, 200);
   const opsBody = await opsRes.json();
   assert.equal(opsBody.configOk, true);
@@ -560,7 +788,7 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
   assert.equal(JSON.stringify(opsBody).includes(PEPPER_TEST_VALUE), false);
 
   // Investor cannot access admin ops status
-  const opsForbidden = await worker.fetch(req('/api/admin/ops/status', { cookie: invACookie }), env);
+  const opsForbidden = await worker.fetch(req('/api/admin/ops/status', { cookie: invACookie, host: 'https://treasury.sphinxfnd.org' }), env);
   assert.equal(opsForbidden.status, 403);
 
   // 9) CSRF: cross-site Sec-Fetch-Site blocked on auth mutation

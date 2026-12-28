@@ -11,6 +11,8 @@ import {
   sendVerificationEmail,
 } from '../../services/firebase';
 import { useSpxStore } from '../../store/useSpxStore';
+import { PortalApiError } from '../../services/portalApi';
+import { portalAuth } from '../../services/auth';
 
 export function AccountLinkPage() {
   const navigate = useNavigate();
@@ -20,6 +22,7 @@ export function AccountLinkPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleIdentity, setGoogleIdentity] = useState<{ idToken: string; email: string } | null>(null);
+  const [wizardMode, setWizardMode] = useState<'register' | 'login'>('register');
 
   const acceptGoogleUser = async (user: import('firebase/auth').User) => {
     if (!(await refreshVerified(user))) {
@@ -28,6 +31,20 @@ export function AccountLinkPage() {
       return;
     }
     const idToken = await firebaseIdToken(user);
+    try {
+      const established = await portalAuth.establish(idToken);
+      if (established.passphraseRequired && established.user?.role === 'investor') {
+        setWizardMode('login');
+        setGoogleIdentity({ idToken, email: established.user.email || user.email || '' });
+        return;
+      }
+      throw new Error('This Google account is not registered as an investor.');
+    } catch (cause) {
+      if (!(cause instanceof PortalApiError) || cause.code !== 'INVESTOR_ENROLLMENT_REQUIRED') {
+        throw cause;
+      }
+    }
+    setWizardMode('register');
     setGoogleIdentity({ idToken, email: user.email || '' });
   };
 
@@ -92,7 +109,7 @@ export function AccountLinkPage() {
           </div>
 
           {googleIdentity ? (
-            <InvestorAuthWizard mode="register" idToken={googleIdentity.idToken} userEmail={googleIdentity.email} onComplete={handleComplete} onCancel={() => { setGoogleIdentity(null); setError(''); }} />
+            <InvestorAuthWizard mode={wizardMode} idToken={googleIdentity.idToken} userEmail={googleIdentity.email} onComplete={handleComplete} onCancel={() => { setGoogleIdentity(null); setError(''); }} />
           ) : (
           <div className="space-y-6">
             <div className="space-y-2">

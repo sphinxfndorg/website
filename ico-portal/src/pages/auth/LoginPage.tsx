@@ -1,10 +1,9 @@
 import { ArrowRight, ArrowUpRight, Lock, User, UserRoundPlus } from 'lucide-react';
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  AdminMfaSetupCard,
-  type AdminSetupMode,
-} from '../../components/auth/AdminMfaSetupCard';
+import { OwnerAuthWizard } from '../../components/auth/OwnerAuthWizard';
+import { TurnstileWidget } from '../../components/auth/TurnstileWidget';
 import {
   InvestorAuthWizard,
   type InvestorWizardMode,
@@ -35,11 +34,12 @@ export function LoginPage() {
   const isEnrollParam = searchParams.get('enroll') === '1';
 
   const [mfaCode, setMfaCode] = useState('');
+  const [adminPassphrase, setAdminPassphrase] = useState('');
+  const [adminPassphraseVerified, setAdminPassphraseVerified] = useState(false);
   const [pendingAdmin, setPendingAdmin] = useState<PortalUser | null>(null);
+  const [ownerPasskeyEnrollment, setOwnerPasskeyEnrollment] = useState<{ challengeId: string; options: import('@simplewebauthn/browser').PublicKeyCredentialCreationOptionsJSON; enrolledPasskeys: number } | null>(null);
+  const [ownerRecovery, setOwnerRecovery] = useState<{ id: string; unlockAfter: string } | null>(null);
   const [setupRequested, setSetupRequested] = useState(isBootstrapParam || isEnrollParam);
-  const [setupMode, setSetupMode] = useState<AdminSetupMode>(
-    isEnrollParam ? 'enroll' : 'bootstrap'
-  );
   const [setupAuth, setSetupAuth] = useState<{ idToken: string; email: string } | null>(null);
 
   const [investorWizard, setInvestorWizard] = useState<{
@@ -52,14 +52,6 @@ export function LoginPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const finishSetupLogin = async (user: PortalUser) => {
-    setSetupAuth(null);
-    setSetupRequested(false);
-    authenticateUser(user);
-    await refreshPortal();
-    navigate('/admin', { replace: true });
-  };
-
   const finishInvestorLogin = async (user: PortalUser) => {
     setInvestorWizard(null);
     authenticateUser(user);
@@ -68,8 +60,8 @@ export function LoginPage() {
     navigate(returnPath ?? '/', { replace: true });
   };
 
-  const finishLogin = async (idToken: string, userEmail: string) => {
-    if (setupRequested) {
+  const finishLogin = async (idToken: string, userEmail: string, skipSetup = false) => {
+    if (setupRequested && !skipSetup) {
       setSetupAuth({ idToken, email: userEmail });
       setError('');
       setNotice('');
@@ -77,7 +69,7 @@ export function LoginPage() {
     }
     try {
       const result = await portalAuth.establish(idToken);
-      if (result.passphraseRequired) {
+      if (result.passphraseRequired && result.user?.role === 'investor') {
         setInvestorWizard({ mode: 'login', idToken, email: result.user?.email || userEmail });
         setError('');
         setNotice('');
@@ -85,6 +77,9 @@ export function LoginPage() {
       }
       if (result.mfaRequired && result.user) {
         setPendingAdmin(result.user);
+        setAdminPassphraseVerified(false);
+        setAdminPassphrase('');
+        setMfaCode('');
         setError('');
         setNotice('');
         return;
@@ -97,7 +92,13 @@ export function LoginPage() {
       }
     } catch (cause) {
       if (cause instanceof PortalApiError && cause.code === 'mfa_enrollment_required') {
-        setSetupMode('enroll');
+        setSetupRequested(true);
+        setSetupAuth({ idToken, email: userEmail });
+        setError('');
+        setNotice('Complete Owner security registration before signing in.');
+        return;
+      }
+      if (cause instanceof PortalApiError && cause.code === 'owner_registration_required') {
         setSetupRequested(true);
         setSetupAuth({ idToken, email: userEmail });
         setError('');
@@ -129,7 +130,7 @@ export function LoginPage() {
     setNotice('');
     setBusy(true);
     try {
-      const result = await beginGoogleSignIn(activeAdmin ? 'foundersphinx@gmail.com' : undefined);
+      const result = await beginGoogleSignIn();
       await acceptFirebaseUser(result.user);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Google sign-in failed. Please try again.');
@@ -170,16 +171,101 @@ export function LoginPage() {
     setError('');
     setBusy(true);
     try {
-      await portalAuth.completeAdminMfa(mfaCode.trim());
-      if (!pendingAdmin) throw new Error('Administrator sign-in expired. Please sign in again.');
-      authenticateUser(pendingAdmin);
-      await refreshPortal();
-      navigate('/admin', { replace: true });
+      if (!adminPassphraseVerified) {
+        await portalAuth.verifyOwnerPassphrase(adminPassphrase.trim());
+        setAdminPassphrase('');
+        setAdminPassphraseVerified(true);
+        setNotice('Passphrase verified. Enter your current Google Authenticator code.');
+        return;
+      }
+      const result = await portalAuth.completeAdminMfa(mfaCode.trim());
+      if (!result.passkeyRequired) throw new Error('Owner passkey verification is required before a session can be created.');
+      setMfaCode('');
+      setNotice('Verify a passkey to finish Owner sign-in.');
+      await beginOwnerPasskeyLogin();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Authenticator verification failed.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const beginOwnerPasskeyLogin = async () => {
+    const options = await portalAuth.ownerLoginPasskeyOptions();
+    if (options.passkeyEnrollmentRequired) {
+      setOwnerPasskeyEnrollment({
+        challengeId: options.challengeId,
+        options: options.options as import('@simplewebauthn/browser').PublicKeyCredentialCreationOptionsJSON,
+        enrolledPasskeys: options.enrolledPasskeys,
+      });
+      setNotice('Register two distinct Owner passkeys. Login will remain blocked until both are enrolled.');
+      return;
+    }
+    try {
+      const assertion = await startAuthentication({ optionsJSON: options.options as import('@simplewebauthn/browser').PublicKeyCredentialRequestOptionsJSON });
+      const result = await portalAuth.ownerLoginPasskeyVerify(options.challengeId, assertion);
+      if (!result.user) throw new Error('Owner passkey login did not return a session.');
+      setOwnerPasskeyEnrollment(null);
+      authenticateUser(result.user);
+      await refreshPortal();
+      navigate('/admin', { replace: true });
+    } catch (cause) {
+      if (cause instanceof PortalApiError && cause.code === 'PASSKEYS_ENROLLED') {
+        await beginOwnerPasskeyLogin();
+        return;
+      }
+      throw cause;
+    }
+  };
+
+  const enrollOwnerLoginPasskey = async () => {
+    if (!ownerPasskeyEnrollment) return;
+    setBusy(true); setError('');
+    try {
+      const credential = await startRegistration({ optionsJSON: ownerPasskeyEnrollment.options });
+      const result = await portalAuth.ownerLoginPasskeyVerify(ownerPasskeyEnrollment.challengeId, credential, `Owner passkey ${ownerPasskeyEnrollment.enrolledPasskeys + 1}`);
+      if (result.enrolledPasskeys !== undefined && result.enrolledPasskeys < 2) {
+        setOwnerPasskeyEnrollment(null);
+        await beginOwnerPasskeyLogin();
+        return;
+      }
+      setOwnerPasskeyEnrollment(null);
+      await beginOwnerPasskeyLogin();
+    } catch (cause) {
+      if (cause instanceof PortalApiError && cause.code === 'PASSKEYS_ENROLLED') {
+        setOwnerPasskeyEnrollment(null);
+        await beginOwnerPasskeyLogin();
+        return;
+      }
+      setError(cause instanceof Error ? cause.message : 'Owner passkey enrollment failed.');
+    } finally { setBusy(false); }
+  };
+
+  const requestOwnerRecovery = async () => {
+    const current = firebaseAuth.currentUser;
+    if (!current) { setError('Sign in with the authorized Google account first.'); return; }
+    setBusy(true); setError('');
+    try {
+      const result = await portalAuth.ownerRecoveryRequest(await firebaseIdToken(current));
+      setOwnerRecovery({ id: result.id, unlockAfter: result.unlockAfter });
+      setNotice(`Owner factor reset is blocked until ${new Date(result.unlockAfter).toLocaleString()}. Existing sessions were revoked.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not start Owner factor recovery.'); }
+    finally { setBusy(false); }
+  };
+
+  const completeOwnerRecovery = async () => {
+    const current = firebaseAuth.currentUser;
+    if (!current || !ownerRecovery) return;
+    setBusy(true); setError('');
+    try {
+      await portalAuth.ownerRecoveryComplete(await firebaseIdToken(current), ownerRecovery.id);
+      const idToken = await firebaseIdToken(current);
+      setOwnerRecovery(null);
+      setSetupRequested(true);
+      setSetupAuth({ idToken, email: current.email || '' });
+      setNotice('The hold expired. Complete new Owner passphrase, Authenticator, recovery-code, and two-passkey setup.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Owner factor recovery could not complete.'); }
+    finally { setBusy(false); }
   };
 
   const activeAdmin = isAdminHost;
@@ -217,7 +303,7 @@ export function LoginPage() {
             </div>
             <ol className="divide-y divide-slate-700/70 border-y border-slate-700/70">
               {(activeAdmin
-                ? ['Verify your identity using your authorized Google account.', 'Confirm sign-in with Google Authenticator or a single-use recovery code.', 'Administrator sessions expire automatically after 30 minutes.']
+                ? ['Verify your identity using the allowlisted Google account.', 'Use the saved passphrase, then Google Authenticator.', 'Owner sessions expire automatically after 30 minutes.']
                 : ['Verify your identity using your Google account.', 'Unlock with your SIPS-0003 phrase + authenticator or a single-use recovery code.', 'Investor sessions expire automatically after 30 minutes.']
               ).map((step, index) => <li key={step} className="flex gap-5 py-5 text-sm leading-6 text-slate-300 sm:text-base"><span className="font-mono text-cyan-300">0{index + 1}</span><span>{step}</span></li>)}
             </ol>
@@ -242,7 +328,7 @@ export function LoginPage() {
                   ? 'Complete investor setup'
                   : 'Verify your factors'
                 : showSetupWizard
-                  ? 'Set up Google Authenticator'
+                  ? 'Set up Owner security'
                   : pendingAdmin
                     ? 'Authenticator verification'
                     : activeAdmin && setupRequested
@@ -259,11 +345,11 @@ export function LoginPage() {
                 : showSetupWizard
                   ? 'Activate TOTP MFA and save your 10 single-use 80-bit recovery codes.'
                   : pendingAdmin
-                    ? 'Enter the 6-digit code from your authenticator app or an 80-bit recovery code.'
+                    ? adminPassphraseVerified ? 'Enter a fresh 6-digit code from Google Authenticator.' : 'Enter the saved 12-word Owner passphrase first.'
                     : activeAdmin && setupRequested
-                      ? 'Sign in with your authorized Google account (foundersphinx@gmail.com) to begin MFA setup.'
+                      ? 'Sign in with the allowlisted Google account to begin Owner security setup.'
                       : activeAdmin
-                        ? 'Sign in with your authorized Google account, then confirm with Google Authenticator.'
+                        ? 'Sign in with Google, enter your passphrase, then confirm with Google Authenticator.'
                         : 'Password sign-in is disabled. Only Google Sign-In is accepted.'}
             </p>
           </div>
@@ -273,6 +359,8 @@ export function LoginPage() {
               {notice}
             </div>
           )}
+
+          {!pendingAdmin && <TurnstileWidget />}
 
           {investorWizard ? (
             <InvestorAuthWizard
@@ -290,16 +378,15 @@ export function LoginPage() {
               }}
             />
           ) : showSetupWizard && setupAuth ? (
-            <AdminMfaSetupCard
-              mode={setupMode}
-              onModeChange={setSetupMode}
+            <OwnerAuthWizard
               idToken={setupAuth.idToken}
-              userEmail={setupAuth.email}
-              onSignInAgain={() => {
+              email={setupAuth.email}
+              onRegistered={async () => {
+                const identity = setupAuth;
                 setSetupAuth(null);
-                void handleGoogleSignIn();
+                setSetupRequested(false);
+                if (identity) await finishLogin(identity.idToken, identity.email, true);
               }}
-              onComplete={finishSetupLogin}
               onCancel={() => {
                 setSetupAuth(null);
                 setSetupRequested(false);
@@ -308,18 +395,19 @@ export function LoginPage() {
               }}
             />
           ) : pendingAdmin ? (
+            ownerPasskeyEnrollment ? <div className="space-y-4"><p className="text-sm text-slate-300">This Owner account needs two distinct passkeys before it can create a session. Currently enrolled: {ownerPasskeyEnrollment.enrolledPasskeys} of 2.</p><button type="button" disabled={busy} onClick={() => void enrollOwnerLoginPasskey()} className="h-11 w-full rounded-lg bg-cyan-300 text-sm font-bold text-slate-950 disabled:opacity-60">{busy ? 'Waiting for passkey…' : `Enroll passkey ${ownerPasskeyEnrollment.enrolledPasskeys + 1} of 2`}</button>{error && <div role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">{error}</div>}</div> :
             <form onSubmit={handleMfaSubmit} className="space-y-4">
               <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-slate-300">Authenticator or recovery code</span>
+                <span className="text-xs font-medium text-slate-300">{adminPassphraseVerified ? 'Google Authenticator code' : '12-word passphrase'}</span>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
                   <input
                     required
-                    autoComplete="one-time-code"
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value)}
-                    placeholder="000000"
-                    className="h-12 w-full rounded-lg border border-slate-700 bg-[#080b12] pl-10 pr-4 text-center font-mono tracking-[0.2em] text-white"
+                    autoComplete={adminPassphraseVerified ? 'one-time-code' : 'off'}
+                    value={adminPassphraseVerified ? mfaCode : adminPassphrase}
+                    onChange={(e) => adminPassphraseVerified ? setMfaCode(e.target.value) : setAdminPassphrase(e.target.value)}
+                    placeholder={adminPassphraseVerified ? '000000' : '12 words, in order'}
+                    className={`h-12 w-full rounded-lg border border-slate-700 bg-[#080b12] pl-10 pr-4 text-white ${adminPassphraseVerified ? 'text-center font-mono tracking-[0.2em]' : 'font-sans'}`}
                   />
                 </div>
               </label>
@@ -332,7 +420,7 @@ export function LoginPage() {
                 disabled={busy}
                 className="h-11 w-full rounded-lg bg-cyan-300 text-sm font-bold text-slate-950 disabled:opacity-60 cursor-pointer"
               >
-                {busy ? 'Verifying…' : 'Verify & Continue'}
+                {busy ? 'Verifying…' : adminPassphraseVerified ? 'Verify & Continue' : 'Verify passphrase'}
               </button>
             </form>
           ) : (
@@ -349,7 +437,7 @@ export function LoginPage() {
 
               <div className="rounded-lg border border-slate-800 bg-[#080b12] px-4 py-3 text-xs text-slate-400 leading-relaxed">
                 Password sign-in is disabled. {activeAdmin
-                  ? 'Treasury access requires an authorized Google account and Google Authenticator. A single-use recovery code can replace the authenticator step.'
+                  ? 'Treasury access requires the allowlisted Google account, your saved passphrase, and Google Authenticator.'
                   : <>Investor access requires Google identity verification, your server-generated <span className="text-cyan-300">SIPS-0003</span> 12-word passphrase, and Google Authenticator. One of your 10 single-use recovery codes can replace the authenticator step.</>}
               </div>
 
@@ -364,13 +452,10 @@ export function LoginPage() {
           {!pendingAdmin && !showSetupWizard && !investorWizard && (
             <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-800 text-xs text-slate-400">
               {activeAdmin ? (
-                <button
-                  type="button"
-                  onClick={() => void startAdminSetup()}
-                  className="text-cyan-300 font-medium hover:underline cursor-pointer"
-                >
-                  {setupRequested ? 'Continue MFA setup' : 'First-time authenticator setup'}
-                </button>
+                <div className="flex flex-wrap items-center justify-end gap-4">
+                  <button type="button" onClick={() => void startAdminSetup()} className="text-cyan-300 font-medium hover:underline cursor-pointer">{setupRequested ? 'Continue Owner setup' : 'First-time Owner setup'}</button>
+                  {firebaseAuth.currentUser && <button type="button" disabled={busy} onClick={() => ownerRecovery && Date.now() >= Date.parse(ownerRecovery.unlockAfter) ? void completeOwnerRecovery() : void requestOwnerRecovery()} className="text-slate-400 hover:text-white disabled:opacity-50">{ownerRecovery ? Date.now() >= Date.parse(ownerRecovery.unlockAfter) ? 'Complete 24-hour factor reset' : `Factor reset unlocks ${new Date(ownerRecovery.unlockAfter).toLocaleString()}` : 'Lost Owner factors? Start 24-hour reset'}</button>}
+                </div>
               ) : (
                 <Link
                   to="/register"

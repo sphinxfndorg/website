@@ -176,7 +176,7 @@ async function withAdvancedClock<T>(deltaMs: number, fn: () => Promise<T>): Prom
 }
 
 test('STRICT_OWNER_EMAIL cannot be overridden by OWNER_EMAIL env var', () => {
-  assert.equal(STRICT_OWNER_EMAIL, 'foundersphinx@gmail.com');
+  assert.equal(STRICT_OWNER_EMAIL, 'owner@example.test');
 });
 
 test('Unauthenticated, expired, unverified, wrong-audience, and forged tokens are rejected (401)', async () => {
@@ -192,7 +192,7 @@ test('Unauthenticated, expired, unverified, wrong-audience, and forged tokens ar
 
   const unverifiedToken = signFirebaseToken({
     sub: 'unverified-owner',
-    email: 'foundersphinx@gmail.com',
+    email: 'owner@example.test',
     emailVerified: false,
     signInProvider: 'google.com',
   });
@@ -200,7 +200,7 @@ test('Unauthenticated, expired, unverified, wrong-audience, and forged tokens ar
 
   const wrongAudToken = signFirebaseToken({
     sub: 'wrong-aud',
-    email: 'foundersphinx@gmail.com',
+    email: 'owner@example.test',
     aud: 'other-project',
   });
   assert.equal((await apiJson('/api/auth/hardened/status', { idToken: wrongAudToken })).status, 401);
@@ -208,14 +208,14 @@ test('Unauthenticated, expired, unverified, wrong-audience, and forged tokens ar
   const { privateKey: rogueKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const forgedToken = signFirebaseToken({
     sub: 'forged-owner',
-    email: 'foundersphinx@gmail.com',
+    email: 'owner@example.test',
     signingKey: rogueKey,
   });
   assert.equal((await apiJson('/api/auth/hardened/status', { idToken: forgedToken })).status, 401);
 });
 
-test('Non-owner emails (including hijacker@gmail.com from env & sphinxfnd@gmail.com) are denied owner rights', async () => {
-  for (const email of ['hijacker@gmail.com', 'sphinxfnd@gmail.com']) {
+test('Non-owner emails (including hijacker@gmail.com from env & owner-two@example.test) are denied owner rights', async () => {
+  for (const email of ['hijacker@gmail.com', 'owner-two@example.test']) {
     const idToken = signFirebaseToken({
       sub: `uid-${email}`,
       email,
@@ -260,10 +260,10 @@ test('Non-owner emails (including hijacker@gmail.com from env & sphinxfnd@gmail.
   }
 });
 
-test('foundersphinx@gmail.com signed in via non-Google provider (password) is denied owner privileges', async () => {
+test('owner@example.test signed in via non-Google provider (password) is denied owner privileges', async () => {
   const passwordOwnerToken = signFirebaseToken({
     sub: 'uid-owner-password-provider',
-    email: 'foundersphinx@gmail.com',
+    email: 'owner@example.test',
     signInProvider: 'password',
     emailVerified: true,
   });
@@ -552,10 +552,10 @@ test('Regular user can register, bind key, logout, login via recovery code & TOT
   });
 });
 
-test('Strict Owner (foundersphinx@gmail.com via Google Sign-In) can register, login, and manage Owner endpoints', async () => {
+test('Strict Owner (owner@example.test via Google Sign-In) can register, login, and manage Owner endpoints', async () => {
   const ownerToken = signFirebaseToken({
     sub: 'uid-strict-owner',
-    email: '  FounderSphinx@gmail.com  ',
+    email: '  Owner@example.test  ',
     signInProvider: 'google.com',
     emailVerified: true,
   });
@@ -563,7 +563,7 @@ test('Strict Owner (foundersphinx@gmail.com via Google Sign-In) can register, lo
   const statusBefore = await apiJson('/api/auth/hardened/status', { idToken: ownerToken });
   assert.equal(statusBefore.status, 200);
   assert.equal(statusBefore.data.isOwner, true);
-  assert.equal(statusBefore.data.email, 'foundersphinx@gmail.com');
+  assert.equal(statusBefore.data.email, 'owner@example.test');
   assert.equal(statusBefore.data.sessionTtlMinutes, 120);
 
   // Even the owner cannot access owner routes before completing MFA registration & unlocking session
@@ -595,7 +595,7 @@ test('Strict Owner (foundersphinx@gmail.com via Google Sign-In) can register, lo
   const ownerSecret = String(step2.data.secret);
   const ownerOtpAuthUrl = String(step2.data.otpauthUrl);
   assert(
-    ownerOtpAuthUrl.startsWith('otpauth://totp/Sphinx%20Protocol%3Afoundersphinx%40gmail.com?secret='),
+    ownerOtpAuthUrl.startsWith('otpauth://totp/Sphinx%20Protocol%3Aowner%40example.test?secret='),
     `Expected Google Authenticator otpauth:// URI for owner, got: ${ownerOtpAuthUrl}`
   );
   assert(String(step2.data.qrDataUrl).startsWith('data:image/png;base64,'));
@@ -638,7 +638,7 @@ test('Strict Owner (foundersphinx@gmail.com via Google Sign-In) can register, lo
     });
     assert.equal(ownerAuthOverview.status, 200);
     assert.equal(ownerAuthOverview.data.ok, true);
-    assert.equal(ownerAuthOverview.data.ownerEmail, 'foundersphinx@gmail.com');
+    assert.equal(ownerAuthOverview.data.ownerEmail, 'owner@example.test');
 
     const ownerIcoOverview = await apiJson('/api/ico/owner/overview', {
       idToken: ownerToken,
