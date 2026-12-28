@@ -16,7 +16,7 @@
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "0.0.2",
     "@tailwindcss/vite": "4.3.5",
-    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-react": "6.4.0",
     "dotenv": "17.4.2",
     "eslint": "10.17.0",
     "express": "4.22.3",
