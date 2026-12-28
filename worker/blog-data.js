@@ -215,7 +215,7 @@ async function findRole(env, identity) {
   const allowlist = await env.DB.prepare(`SELECT firebase_uid AS uid,email,label FROM blog_admins
     WHERE firebase_uid=? AND email=? COLLATE NOCASE AND revoked_at IS NULL`).bind(identity.uid, identity.email).first();
   if (!allowlist) return null;
-  const primaryEmail = typeof env.BOOTSTRAP_ADMIN_EMAIL === 'string' ? env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase() : '';
+  const primaryEmail = typeof env.BLOG_ADMIN_BOOTSTRAP_EMAIL === 'string' ? env.BLOG_ADMIN_BOOTSTRAP_EMAIL.trim().toLowerCase() : '';
   if (primaryEmail && identity.email === primaryEmail) return { role: 'admin', label: allowlist.label || 'Primary administrator', isPrimary: true };
   return { role: 'editor', label: allowlist.label, isPrimary: false };
 }
@@ -267,7 +267,7 @@ export async function handleBlogRequest(request, env, url) {
       const body = await readJson(request, 4096);
       if (!body || request.headers.get('Origin') !== new URL(request.url).origin || request.headers.get('X-Portal-Request') !== '1') return json({ error: 'Invalid request.' }, 403);
       if (!await allowSetupAttempt(env, request, 'blog-primary-bootstrap')) return json({ error: 'Too many setup attempts. Try again later.' }, 429);
-      const primaryEmail = typeof env.BOOTSTRAP_ADMIN_EMAIL === 'string' ? env.BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase() : '';
+      const primaryEmail = typeof env.BLOG_ADMIN_BOOTSTRAP_EMAIL === 'string' ? env.BLOG_ADMIN_BOOTSTRAP_EMAIL.trim().toLowerCase() : '';
       if (!primaryEmail || identity.email !== primaryEmail) return json({ error: 'Only the configured primary blog administrator can bootstrap this account.' }, 403);
       const existingPrimary = await env.DB.prepare('SELECT firebase_uid FROM blog_admins WHERE email=? COLLATE NOCASE').bind(primaryEmail).first();
       if (existingPrimary) return json({ error: 'The primary blog administrator is already provisioned. Use the existing editor enrollment or recovery process.' }, 409);

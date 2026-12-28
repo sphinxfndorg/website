@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Check, ChevronDown, ExternalLink, Globe, Menu, Moon, Sun, X } from 'lucide-react';
 import { investorPortalLoginUrl, SPHINX_BRAND, SPHINX_LINKS } from '../config/brand';
@@ -21,7 +22,7 @@ const NAV_ARIA_I18N = {
   fr: { home: 'Accueil Sphinx Protocol', mainNav: 'Navigation principale', openMenu: 'Ouvrir le menu', closeMenu: 'Fermer le menu', desktopMobile: 'Bureau · Mobile' },
 } as const;
 
-export function Navbar() {
+export function Navbar({ absoluteSiteOrigin }: { absoluteSiteOrigin?: string } = {}) {
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const navAria = NAV_ARIA_I18N[language];
@@ -73,6 +74,12 @@ export function Navbar() {
   const isDropdownActive = (group: DropdownGroup) =>
     isActive(group.mainPath) || group.items.some((item) => isActive(item.to));
 
+  const InternalLink = ({ to, className, children, ariaLabel, role }: {
+    to: string; className: string; children: ReactNode; ariaLabel?: string; role?: string;
+  }) => absoluteSiteOrigin
+    ? <a href={`${absoluteSiteOrigin.replace(/\/$/, '')}${to}`} className={className} aria-label={ariaLabel} role={role}>{children}</a>
+    : <Link to={to} className={className} aria-label={ariaLabel} role={role}>{children}</Link>;
+
   const currentLangOption =
     LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
 
@@ -107,7 +114,7 @@ export function Navbar() {
           <div role="menu" className="absolute left-0 top-full pt-2 w-80 z-50">
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl p-2">
               {group.items.map((item) => (
-                <Link
+                <InternalLink
                   key={`${group.id}-${item.to}-${item.label}`}
                   to={item.to}
                   role="menuitem"
@@ -122,7 +129,7 @@ export function Navbar() {
                     )}
                   </span>
                   <span className="text-xs text-[var(--text-muted)]">{item.description}</span>
-                </Link>
+                </InternalLink>
               ))}
             </div>
           </div>
@@ -150,7 +157,7 @@ export function Navbar() {
       </summary>
       <div className="space-y-1 pb-3 pl-3">
         {group.items.map((item) => (
-          <Link
+          <InternalLink
             key={`${group.id}-${item.to}-${item.label}`}
             to={item.to}
             className="block rounded-md px-3 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]"
@@ -166,7 +173,7 @@ export function Navbar() {
             <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">
               {item.description}
             </span>
-          </Link>
+          </InternalLink>
         ))}
       </div>
     </details>
@@ -179,11 +186,7 @@ export function Navbar() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         {/* Brand Zone */}
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 text-[var(--text-primary)]"
-          aria-label={navAria.home}
-        >
+        <InternalLink to="/" className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 text-[var(--text-primary)]" ariaLabel={navAria.home}><>
           <img
             src={SPHINX_BRAND.logoSrc}
             alt={SPHINX_BRAND.logoAlt}
@@ -197,12 +200,12 @@ export function Navbar() {
           >
             {SPHINX_BRAND.name}
           </span>
-        </Link>
+        </></InternalLink>
 
         {/* Desktop Navigation */}
         <nav aria-label={navAria.mainNav} className="hidden xl:flex items-center gap-1">
           {dropdownList.map((group) => renderDropdown(group))}
-          <Link
+          <InternalLink
             to="/blog"
             className={`px-2.5 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
               isActive('/blog')
@@ -211,7 +214,7 @@ export function Navbar() {
             }`}
           >
             {t.nav.blog}
-          </Link>
+          </InternalLink>
         </nav>
 
         {/* Right Actions */}
@@ -226,12 +229,12 @@ export function Navbar() {
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
 
-          <Link
+          <InternalLink
             to="/explorer"
             className="hidden md:inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-md border border-[var(--border-strong)] text-[var(--text-primary)] hover:border-[var(--accent-cyan)] hover:text-[var(--accent-cyan)] whitespace-nowrap shrink-0 transition-colors"
           >
             {t.nav.explorer}
-          </Link>
+          </InternalLink>
 
           <a
             href={investorPortalLoginUrl()}
@@ -326,18 +329,18 @@ export function Navbar() {
         >
           <div className="flex flex-col divide-y divide-[var(--border-subtle)]">
             {dropdownList.map((group) => renderMobileDropdown(group))}
-            <Link
+            <InternalLink
               to="/blog"
               className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]"
             >
               {t.nav.blog}
-            </Link>
-            <Link
+            </InternalLink>
+            <InternalLink
               to="/community"
               className="min-h-[44px] flex items-center text-sm font-medium text-[var(--text-primary)]"
             >
               {t.nav.community}
-            </Link>
+            </InternalLink>
             <a
               href={investorPortalLoginUrl()}
               className="min-h-[44px] flex items-center text-sm font-semibold text-[var(--accent-cyan)]"

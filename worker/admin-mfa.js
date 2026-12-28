@@ -123,9 +123,16 @@ async function sessionResponse(env, system, subject, email, role) {
     .bind(await sha256(session), await sha256(csrf), system, subject, email, role, now + SESSION_SECONDS, now).run();
   return { cookies: cookieHeaders(session, csrf), csrfExpiresAt: now + SESSION_SECONDS };
 }
+export async function createAdminSession(env, system, subject, email, role) {
+  return sessionResponse(env, system, subject, email, role);
+}
 export async function currentAdminSession(request, env, system) {
   const token = cookie(request, 'admin_mfa_session'); if (!token) return null;
-  const row = await env.DB.prepare(`SELECT token_hash,csrf_hash,system,subject,email,role,expires_at FROM admin_mfa_sessions WHERE token_hash=? AND system=? AND expires_at>?`)
+  const row = await env.DB.prepare(`SELECT m.token_hash,m.csrf_hash,m.system,m.subject,m.email,m.role,m.expires_at FROM admin_mfa_sessions m
+    LEFT JOIN admin_mfa_credentials c ON c.system=m.system AND c.subject=m.subject
+    WHERE m.token_hash=? AND m.system=? AND m.expires_at>?
+      AND (m.system!='ico' OR (c.passphrase_hash IS NOT NULL AND c.passphrase_set_at IS NOT NULL AND m.created_at>=c.passphrase_set_at
+        AND (SELECT COUNT(*) FROM webauthn_credentials w WHERE w.user_id=m.subject)>=2))`)
     .bind(await sha256(token), system, Math.floor(Date.now() / 1000)).first();
   if (!row || !await enforceCsrf(request, row)) return null;
   return row;
@@ -184,7 +191,7 @@ async function activateEnrollment(env, request, system, subject, body) {
   const consumed = await env.DB.prepare('DELETE FROM admin_mfa_enrollments WHERE token_hash=? AND system=? AND subject=? AND expires_at>?')
     .bind(hash, system, subject, now).run();
   if (!consumed.meta?.changes) return json({ error: 'Enrollment expired or already used.' }, 401);
-  const email = row.email; const role = row.role; const systemSession = await sessionResponse(env, system, subject, email, role);
+  const email = row.email; const role = row.role;
   const { codes, insertStatements } = await prepareAdminRecoveryStatements(env, system, subject, now);
   const statements = [
     env.DB.prepare(`INSERT INTO admin_mfa_credentials(system,subject,secret_cipher,enabled_at,last_counter) VALUES(?,?,?,?,?) ON CONFLICT(system,subject) DO UPDATE SET secret_cipher=excluded.secret_cipher,enabled_at=excluded.enabled_at,last_counter=excluded.last_counter`)
@@ -195,6 +202,11 @@ async function activateEnrollment(env, request, system, subject, body) {
     ...insertStatements,
   ];
   await env.DB.batch(statements);
+  if (system === 'ico') {
+    return responseWithCookies({ ok: true, recoveryCodes: codes }, 200,
+      ['admin_mfa_enrollment=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict']);
+  }
+  const systemSession = await sessionResponse(env, system, subject, email, role);
   return responseWithCookies({ ok: true, recoveryCodes: codes, csrfToken: systemSession.cookies[1].split(';')[0].split('=').slice(1).join('=') }, 200,
     [...systemSession.cookies, 'admin_mfa_enrollment=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict']);
 }
@@ -217,6 +229,7 @@ export async function handleMfa(request, env, url, context = {}) {
     const enrollment = token && await env.DB.prepare('SELECT system,subject FROM admin_mfa_enrollments WHERE token_hash=? AND expires_at>?')
       .bind(await sha256(token), Math.floor(Date.now() / 1000)).first();
     if (!enrollment || !['ico','blog'].includes(enrollment.system)) return json({ error: 'Enrollment expired or already used.' }, 401);
+    if (enrollment.system === 'ico' && !await context.ownerAllowed?.(enrollment.subject)) return json({ error: 'Owner access is not authorized.' }, 403);
     if (enrollment.system === 'blog' && context.firebaseIdentity?.uid !== enrollment.subject) return json({ error: 'Firebase identity does not match the enrollment.' }, 403);
     return activateEnrollment(env, request, enrollment.system, enrollment.subject, body);
   }
@@ -226,7 +239,34 @@ export async function handleMfa(request, env, url, context = {}) {
     const challengeToken = cookie(request, 'admin_mfa_challenge'); const hash = await sha256(challengeToken); const now = Math.floor(Date.now() / 1000);
     const challenge = await env.DB.prepare('SELECT * FROM admin_mfa_challenges WHERE token_hash=? AND expires_at>? AND used_at IS NULL').bind(hash, now).first();
     if (!challenge) return json({ error: 'MFA challenge expired.' }, 401);
+    if (challenge.system === 'ico' && !await context.ownerAllowed?.(challenge.subject)) return json({ error: 'Owner access is not authorized.' }, 403);
+    if (challenge.system === 'ico' && !challenge.passphrase_verified_at) {
+      return json({ error: 'Verify the Owner passphrase before the authenticator code.', code: 'PASSPHRASE_REQUIRED' }, 403);
+    }
+    if (challenge.system === 'ico' && challenge.totp_verified_at) {
+      return json({ error: 'Owner authenticator step was already completed. Proceed to passkey verification.', code: 'TOTP_ALREADY_VERIFIED' }, 401);
+    }
     const recovered = await useRecoveryCode(env, challenge.system, challenge.subject, body.code);
+    if (challenge.system === 'ico') {
+      let valid = recovered;
+      if (!valid) {
+        const credential = await env.DB.prepare("SELECT secret_cipher,last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=? AND enabled_at IS NOT NULL")
+          .bind(challenge.subject).first();
+        if (!credential) return json({ error: 'Owner Authenticator enrollment is required.' }, 403);
+        const secret = await decryptSecret(credential.secret_cipher, env, 'ico', challenge.subject);
+        const counter = await matchingCounter(secret, String(body.code || ''));
+        if (counter !== null && counter > credential.last_counter) {
+          const updated = await env.DB.prepare("UPDATE admin_mfa_credentials SET last_counter=? WHERE system='ico' AND subject=? AND last_counter<?")
+            .bind(counter, challenge.subject, counter).run();
+          valid = Boolean(updated.meta?.changes);
+        }
+      }
+      if (!valid) return json({ error: 'Invalid or already used Owner authenticator/recovery code.' }, 401);
+      const updated = await env.DB.prepare("UPDATE admin_mfa_challenges SET totp_verified_at=? WHERE token_hash=? AND system='ico' AND expires_at>? AND used_at IS NULL AND passphrase_verified_at IS NOT NULL AND totp_verified_at IS NULL")
+        .bind(now, hash, now).run();
+      if (!updated.meta?.changes) return json({ error: 'Owner sign-in challenge was already advanced or expired.' }, 409);
+      return json({ ok: true, passkeyRequired: true });
+    }
     const result = recovered
       ? await issueMfaSessionResponse(env, challenge.system, challenge.subject, challenge.email, challenge.role)
       : await completeTotp(env, request, challenge.system, challenge.subject, challenge.email, challenge.role, body.code);
@@ -272,7 +312,7 @@ export async function issueMfaChallenge(env, system, subject, email, role) {
 export async function countActiveAdminRecoveryCodes(env, system, subject) {
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS count FROM admin_mfa_recovery_codes
-      WHERE system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL AND pepper_version IS NOT NULL AND salt IS NOT NULL`,
+      WHERE system=? AND subject=? AND active=1 AND used_at IS NULL AND revoked_at IS NULL AND pepper_version IS NOT NULL AND salt IS NOT NULL`,
   ).bind(system, subject).first();
   return Number(row?.count || 0);
 }
@@ -310,7 +350,7 @@ export async function useRecoveryCode(env, system, subject, code) {
   // Strictly accept ONLY active, unused, unrevoked, peppered recovery codes (legacy unpeppered SHA-256 rows are rejected).
   const rows = await env.DB.prepare(
     `SELECT code_hash, pepper_version, salt FROM admin_mfa_recovery_codes
-      WHERE system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL AND pepper_version IS NOT NULL AND salt IS NOT NULL`,
+      WHERE system=? AND subject=? AND active=1 AND used_at IS NULL AND revoked_at IS NULL AND pepper_version IS NOT NULL AND salt IS NOT NULL`,
   ).bind(system, subject).all();
   const now = Math.floor(Date.now() / 1000);
   for (const row of rows.results || []) {
@@ -325,7 +365,7 @@ export async function useRecoveryCode(env, system, subject, code) {
     });
     if (check.ok) {
       const result = await env.DB.prepare(
-        'UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND system=? AND subject=? AND used_at IS NULL AND revoked_at IS NULL',
+        'UPDATE admin_mfa_recovery_codes SET used_at=? WHERE code_hash=? AND system=? AND subject=? AND active=1 AND used_at IS NULL AND revoked_at IS NULL',
       ).bind(now, row.code_hash, system, subject).run();
       return Boolean(result.meta?.changes);
     }

@@ -163,7 +163,7 @@ test('CSV escaping neutralizes formula injection including leading whitespace', 
 });
 
 test('Full 3-batch ICO, active period, atomic rollback, replay protection, and mainnet claim lifecycle', async () => {
-  const owner = await enrollAndUnlock('ico-owner-uid', 'foundersphinx@gmail.com');
+  const owner = await enrollAndUnlock('ico-owner-uid', 'owner@example.test');
   const inv1 = await enrollAndUnlock('ico-inv-1', 'investor1@example.com');
   const inv2 = await enrollAndUnlock('ico-inv-2', 'investor2@example.com');
 

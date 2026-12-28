@@ -16,8 +16,9 @@ import {
 } from './ico-checkout.js';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
+import { generatePassphrase128, hashPepperedSecret, verifyPepperedSecret } from './auth-crypto.js';
 
-const ADMIN_EMAIL = 'admin@example.test';
+const ADMIN_EMAIL = 'owner@example.test';
 let migration;
 let spifMigration;
 let blogMigration;
@@ -26,11 +27,16 @@ let firebaseAuthMigration;
 let checkoutGovMigration;
 let investorMfaMigration;
 let opsAlertsMigration;
+let ownerAuthMigration;
+let ownerPasskeyMigration;
 let firebasePrivateKey;
 let firebaseJwk;
 let firebaseAccountOverride = null;
+let turnstileOverride = null;
 let bootstrappedAdminSecret = '';
+let bootstrappedAdminPassphrase = '';
 const investorAuthCreds = new Map();
+let ownerPasskeyFixtures = [];
 const nativeFetch = globalThis.fetch;
 
 before(async () => {
@@ -42,10 +48,18 @@ before(async () => {
   checkoutGovMigration = readFileSync(new URL('../migrations/0006_worker_checkout_governance.sql', import.meta.url), 'utf8');
   investorMfaMigration = readFileSync(new URL('../migrations/0007_investor_mfa_and_peppered_codes.sql', import.meta.url), 'utf8');
   opsAlertsMigration = readFileSync(new URL('../migrations/0008_ops_alerts_and_kill_switch.sql', import.meta.url), 'utf8');
+  ownerAuthMigration = readFileSync(new URL('../migrations/0009_owner_passphrase_auth.sql', import.meta.url), 'utf8');
+  ownerPasskeyMigration = readFileSync(new URL('../migrations/0010_owner_passkeys_and_stepup.sql', import.meta.url), 'utf8');
   const firebasePair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
   firebasePrivateKey = firebasePair.privateKey;
   firebaseJwk = { ...await crypto.subtle.exportKey('jwk', firebasePair.publicKey), kid: 'test-firebase-key', alg: 'RS256', use: 'sig' };
   globalThis.fetch = async (input, init) => {
+    if (String(input) === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+      const form = new URLSearchParams(init?.body);
+      const token = form.get('response') || '';
+      const hostname = token.startsWith('test-valid:') ? token.slice('test-valid:'.length) : 'invalid.test';
+      return Response.json(turnstileOverride || { success: token === `test-valid:${hostname}`, hostname, action: 'portal_auth' });
+    }
     if (String(input) === 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com') return Response.json({ keys: [firebaseJwk] });
     if (String(input).startsWith('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=')) {
       if (firebaseAccountOverride instanceof Error) throw firebaseAccountOverride;
@@ -70,6 +84,8 @@ function makeDb() {
   sqlite.exec(checkoutGovMigration);
   sqlite.exec(investorMfaMigration);
   sqlite.exec(opsAlertsMigration);
+  sqlite.exec(ownerAuthMigration);
+  sqlite.exec(ownerPasskeyMigration);
   const wrap = (sql, args = []) => ({
     first: async () => sqlite.prepare(sql).get(...args),
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
@@ -110,14 +126,16 @@ let db;
 let env;
 beforeEach(() => {
   db = makeDb();
-  env = { DB: db, BOOTSTRAP_ADMIN_EMAIL: ADMIN_EMAIL, MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org', PORTAL_ORIGIN: 'https://investor.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org' };
+  env = { DB: db, OWNER_FIREBASE_UIDS: portalUid(ADMIN_EMAIL), BLOG_ADMIN_BOOTSTRAP_EMAIL: ADMIN_EMAIL, TURNSTILE_SECRET_KEY: 'test-turnstile-secret-fixture', MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', WEBAUTHN_RP_ID: 'treasury.sphinxfnd.org', SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org', PORTAL_ORIGIN: 'https://investor.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org' };
   env.FIREBASE_PROJECT_ID = 'sphinx-fnd';
   env.FIREBASE_WEB_API_KEY = 'test-firebase-web-api-key';
   env.AUTH_PEPPER = 'test-worker-secret-pepper-value-at-least-32-bytes-long!!';
   env.AUTH_PEPPER_VERSION = '1';
   env.BLOG_REQUIRE_MFA = 'false';
   firebaseAccountOverride = null;
+  turnstileOverride = null;
   investorAuthCreds.clear();
+  ownerPasskeyFixtures = [];
 });
 
 async function firebaseJwt({ uid = 'firebase-admin-uid', email = ADMIN_EMAIL, emailVerified = true, iss = 'https://securetoken.google.com/sphinx-fnd', aud = 'sphinx-fnd', exp, authTime, iat, provider = 'google.com', secondFactor, mutateSignature = false } = {}) {
@@ -155,11 +173,15 @@ async function createBlogAdminMfaSession(uid = 'firebase-admin-uid', email = ADM
   return { cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}`, secret, recoveryCodes: activated.value.recoveryCodes };
 }
 
-async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip = '192.0.2.10', host = 'investor.sphinxfnd.org', authorization } = {}) {
+async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip = '192.0.2.10', host = 'investor.sphinxfnd.org', authorization, turnstile = true, turnstileToken, passkeyGrant = true } = {}) {
+  if (cookie?.includes('admin_mfa_session=') && host === 'investor.sphinxfnd.org') host = 'treasury.sphinxfnd.org';
   const headers = new Headers({ origin: `https://${host}`, 'CF-Connecting-IP': ip });
   if (method !== 'GET') {
     headers.set('content-type', 'application/json');
     headers.set('X-Portal-Request', '1');
+  }
+  if (turnstile && method === 'POST' && ['/api/auth/session', '/api/auth/owner/register/start', '/api/auth/investor/register/start', '/api/auth/investor/login/start'].includes(path.split('?')[0])) {
+    headers.set('X-Turnstile-Token', turnstileToken || `test-valid:${host}`);
   }
   if (cookie) {
     headers.set('cookie', cookie);
@@ -168,12 +190,67 @@ async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip 
   }
   if (bootstrap) headers.set('authorization', bootstrap);
   if (authorization) headers.set('authorization', authorization);
+  const bodyText = body === undefined ? undefined : JSON.stringify(body);
+  if (passkeyGrant && cookie?.includes('admin_mfa_session=') && path.startsWith('/api/admin/') && !path.startsWith('/api/admin/blog') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase())) {
+    const rawSession = cookie.match(/(?:^|;\s*)admin_mfa_session=([^;]+)/)?.[1] || '';
+    const session = await db.raw.prepare('SELECT subject FROM admin_mfa_sessions WHERE token_hash=?').get(await sha256(rawSession));
+    if (session) {
+      const grant = `test-owner-action-${crypto.randomUUID()}`;
+      const actionBodyHash = createHash('sha256').update(bodyText || '').digest('base64url');
+      db.raw.prepare('INSERT INTO owner_action_grants(token_hash,user_id,action_method,action_path,action_body_hash,expires_at_ms,used_at_ms,created_at_ms) VALUES(?,?,?,?,?,?,NULL,?)')
+        .run(createHash('sha256').update(grant).digest('base64url'), session.subject, method.toUpperCase(), new URL(path, `https://${host}`).pathname, actionBodyHash, Date.now() + 60_000, Date.now());
+      headers.set('X-Owner-Action-Grant', grant);
+    }
+  }
   const request = new Request(`https://${host}${path}`, {
-    method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    method, headers, ...(bodyText === undefined ? {} : { body: bodyText }),
   });
   const response = await worker.fetch(request, env, {});
   const value = await response.json().catch(() => null);
   return { response, value };
+}
+
+async function enrollTestOwnerPasskey({ flowCookie, cookie, challengePath = '/api/auth/owner/register/passkeys/options', verifyPath = '/api/auth/owner/register/passkeys/verify', label = 'Test Owner Passkey' } = {}) {
+  const flow = cookie || flowCookie;
+  const options = await call(challengePath, { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: flow, body: {} });
+  assert.equal(options.response.status, 200, JSON.stringify(options.value));
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const xBytes = Buffer.from(jwk.x, 'base64url');
+  const yBytes = Buffer.from(jwk.y, 'base64url');
+  const coseKey = Buffer.concat([Buffer.from([0xa5,0x01,0x02,0x03,0x26,0x20,0x01,0x21,0x58,0x20]),xBytes,Buffer.from([0x22,0x58,0x20]),yBytes]);
+  const credentialId = Buffer.from(`owner-credential-${crypto.randomUUID()}`);
+  const rpId = options.value.options.rp.id;
+  const rpHash = createHash('sha256').update(rpId).digest();
+  const authData = Buffer.concat([rpHash,Buffer.from([0x45]),Buffer.alloc(4),Buffer.alloc(16),Buffer.from([(credentialId.length >> 8) & 255,credentialId.length & 255]),credentialId,coseKey]);
+  const attestationObject = Buffer.concat([Buffer.from([0xa1,0x68,...Buffer.from('authData'),0x58,authData.length]),authData]).toString('base64url');
+  const clientDataJSON = Buffer.from(JSON.stringify({type:'webauthn.create',challenge:options.value.options.challenge,origin:'https://treasury.sphinxfnd.org'})).toString('base64url');
+  const verified = await call(verifyPath, { method:'POST',host:'treasury.sphinxfnd.org',cookie:flow,body:{challengeId:options.value.challengeId,label,credential:{response:{clientDataJSON,attestationObject}}} });
+  assert.equal(verified.response.status, 201, JSON.stringify(verified.value));
+  ownerPasskeyFixtures.push({ credentialId: credentialId.toString('base64url'), privateKey: pair.privateKey, signCount: 0 });
+  return verified.value;
+}
+
+function p1363ToDer(raw) {
+  const encInt = (buf) => {
+    let i = 0; while (i < buf.length - 1 && buf[i] === 0) i++;
+    const s = buf.subarray(i);
+    const pad = (s[0] & 0x80) ? Buffer.concat([Buffer.from([0]), s]) : s;
+    return Buffer.concat([Buffer.from([0x02, pad.length]), pad]);
+  };
+  const body = Buffer.concat([encInt(raw.subarray(0, 32)), encInt(raw.subarray(32, 64))]);
+  return Buffer.concat([Buffer.from([0x30, body.length]), body]);
+}
+
+async function ownerAssertion(challenge, host = 'treasury.sphinxfnd.org') {
+  const key = ownerPasskeyFixtures[0];
+  assert.ok(key, 'Owner passkey test fixture missing');
+  const clientData = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: challenge.options.challenge, origin: `https://${host}` }));
+  const count = ++key.signCount;
+  const authData = Buffer.concat([createHash('sha256').update(challenge.options.rpId).digest(), Buffer.from([0x05]), Buffer.from([count >>> 24, count >>> 16, count >>> 8, count])]);
+  const signed = Buffer.concat([authData, createHash('sha256').update(clientData).digest()]);
+  const signature = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, signed));
+  return { id: key.credentialId, response: { clientDataJSON: clientData.toString('base64url'), authenticatorData: authData.toString('base64url'), signature: p1363ToDer(signature).toString('base64url') } };
 }
 
 function portalUid(email) { return `portal-${Buffer.from(email.toLowerCase()).toString('base64url')}`; }
@@ -181,32 +258,74 @@ async function portalAuthorization(email, options = {}) {
   return firebaseJwt({ uid: portalUid(email), email, provider: options.provider || 'password', ...options });
 }
 async function bootstrapAdmin() {
-  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  db.raw.prepare(`INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)`)
-    .run(await sha256(setupToken), ADMIN_EMAIL, Math.floor(Date.now() / 1000) + 3600, Math.floor(Date.now() / 1000));
   const authorization = await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' });
-  const result = await call('/api/auth/bootstrap-admin', { method: 'POST', authorization, body: { setupToken } });
-  assert.equal(result.response.status, 200, JSON.stringify(result.value));
-  bootstrappedAdminSecret = result.value.secret;
-  const enrollmentCookie = result.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1];
-  const activation = await call('/api/auth/admin/mfa/enroll/activate', { method: 'POST', cookie: `admin_mfa_enrollment=${enrollmentCookie}`, body: { code: await totpCode(bootstrappedAdminSecret) } });
-  assert.equal(activation.response.status, 200, JSON.stringify(activation.value));
+  const start = await call('/api/auth/owner/register/start', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization, body: {},
+  });
+  assert.equal(start.response.status, 200, JSON.stringify(start.value));
+  const flowCookie = start.response.headers.get('set-cookie')?.match(/owner_auth_flow=([^;,]+)/)?.[1];
+  assert.ok(flowCookie);
+  const totp = await call('/api/auth/owner/register/passphrase/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${flowCookie}`,
+    body: { passphrase: start.value.passphrase, downloaded: true },
+  });
+  assert.equal(totp.response.status, 200, JSON.stringify(totp.value));
+  bootstrappedAdminSecret = totp.value.secret;
+  bootstrappedAdminPassphrase = start.value.passphrase;
+  const codes = await call('/api/auth/owner/register/totp/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${flowCookie}`,
+    body: { code: await totpCode(bootstrappedAdminSecret) },
+  });
+  assert.equal(codes.response.status, 200, JSON.stringify(codes.value));
+  const complete = await call('/api/auth/owner/register/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${flowCookie}`,
+    body: { downloaded: true, confirmed: true },
+  });
+  assert.equal(complete.response.status, 200, JSON.stringify(complete.value));
+  assert.equal(complete.value.flowStep, 'passkeys_pending');
+  await enrollTestOwnerPasskey({ flowCookie: `owner_auth_flow=${flowCookie}`, label: 'Owner passkey one' });
+  await enrollTestOwnerPasskey({ flowCookie: `owner_auth_flow=${flowCookie}`, label: 'Owner passkey two' });
+  const completeWithPasskeys = await call('/api/auth/owner/register/complete', {
+    method:'POST',host:'treasury.sphinxfnd.org',cookie:`owner_auth_flow=${flowCookie}`,body:{downloaded:true,confirmed:true},
+  });
+  assert.equal(completeWithPasskeys.response.status, 200, JSON.stringify(completeWithPasskeys.value));
+  assert.equal(completeWithPasskeys.value.registered, true);
+}
+
+async function seedAdminPassphrase(userId) {
+  const phrase = generatePassphrase128();
+  const phraseHash = await hashPepperedSecret(env, { purpose: 'passphrase', system: 'ico', subject: userId, secret: phrase });
+  db.raw.prepare("UPDATE admin_mfa_credentials SET passphrase_hash=?,passphrase_salt=?,passphrase_pepper_version=?,passphrase_set_at=? WHERE system='ico' AND subject=?")
+    .run(phraseHash.hash, phraseHash.salt, phraseHash.pepperVersion, Math.floor(Date.now() / 1000), userId);
+  return phrase;
 }
 
 async function login(email, _unusedPassword, ip = '192.0.2.10') {
   const lower = email.toLowerCase();
   const authorization = await portalAuthorization(email, { provider: 'google.com' });
-  const result = await call('/api/auth/session', { method: 'POST', authorization, ip, body: {} });
-  if (result.response.status === 202 && result.value?.mfaRequired && !result.value?.passphraseRequired) {
+  const userRow = db.raw.prepare('SELECT role FROM users WHERE email=? COLLATE NOCASE').get(email);
+  const host = userRow?.role === 'admin' ? 'treasury.sphinxfnd.org' : 'investor.sphinxfnd.org';
+  const result = await call('/api/auth/session', { method: 'POST', host, authorization, ip, body: {} });
+  if (result.response.status === 202 && result.value?.mfaRequired && result.value?.passphraseRequired && result.value?.user?.role === 'admin') {
     const challenge = result.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1];
+    assert.ok(challenge, `Admin challenge cookie missing: ${JSON.stringify(result.value)} / ${result.response.headers.get('set-cookie')}`);
+    const verifiedPhrase = await call('/api/auth/admin/passphrase/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { passphrase: bootstrappedAdminPassphrase } });
+    assert.equal(verifiedPhrase.response.status, 200, JSON.stringify(verifiedPhrase.value));
     const credential = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=(SELECT id FROM users WHERE email=?)").get(email);
     const nextCounter = Math.max(Math.floor(Date.now() / 30_000), credential.last_counter + 1);
-    const verified = await call('/api/auth/admin/mfa/verify', { method: 'POST', cookie: `admin_mfa_challenge=${challenge}`, body: { code: await totpCode(bootstrappedAdminSecret, nextCounter * 30_000) } });
+    const verified = await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { code: await totpCode(bootstrappedAdminSecret, nextCounter * 30_000) } });
     assert.equal(verified.response.status, 200, JSON.stringify(verified.value));
-    const setCookie = verified.response.headers.get('set-cookie') || '';
+    assert.equal(verified.value.passkeyRequired, true);
+    const passkeyOptions = await call('/api/auth/owner/login/passkey/options', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: {} });
+    assert.equal(passkeyOptions.response.status, 200, JSON.stringify(passkeyOptions.value));
+    assert.equal(passkeyOptions.value.passkeyEnrollmentRequired, false);
+    const assertion = await ownerAssertion(passkeyOptions.value);
+    const passkeyResult = await call('/api/auth/owner/login/passkey/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { challengeId: passkeyOptions.value.challengeId, credential: assertion } });
+    assert.equal(passkeyResult.response.status, 200, JSON.stringify(passkeyResult.value));
+    const setCookie = passkeyResult.response.headers.get('set-cookie') || '';
     const session = setCookie.match(/admin_mfa_session=([^;,]+)/)?.[1];
     const csrf = setCookie.match(/admin_mfa_csrf=([^;,]+)/)?.[1];
-    return { ...verified, cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}` };
+    return { ...passkeyResult, cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}` };
   }
   if (result.response.status === 403 && result.value?.code === 'INVESTOR_ENROLLMENT_REQUIRED') {
     const s1 = await call('/api/auth/investor/register/start', { method: 'POST', authorization, ip, body: {} });
@@ -268,24 +387,32 @@ test('legacy Worker password login is removed; Firebase ID token is required', a
   assert.equal(missing.response.status, 401);
 });
 
-test('ICO lost-phone re-enrollment requires verified Firebase admin identity and a one-time D1 setup token', async () => {
+test('Turnstile is required, hostname and action bound, and fails closed without its Worker secret', async () => {
+  const missing = await call('/api/auth/session', { method: 'POST', turnstile: false });
+  assert.equal(missing.response.status, 400);
+  assert.equal(missing.value.code, 'TURNSTILE_REQUIRED');
+
+  const invalid = await call('/api/auth/session', { method: 'POST', turnstileToken: 'invalid-token' });
+  assert.equal(invalid.response.status, 403);
+  assert.equal(invalid.value.code, 'TURNSTILE_REJECTED');
+
+  turnstileOverride = { success: true, hostname: 'other.example.test', action: 'portal_auth' };
+  const wrongHost = await call('/api/auth/session', { method: 'POST' });
+  assert.equal(wrongHost.response.status, 403);
+
+  env.TURNSTILE_SECRET_KEY = '';
+  const missingServerSecret = await call('/api/auth/session', { method: 'POST' });
+  assert.equal(missingServerSecret.response.status, 503);
+  assert.equal(missingServerSecret.value.code, 'TURNSTILE_NOT_CONFIGURED');
+});
+
+test('legacy direct Owner MFA enrollment endpoint is removed', async () => {
   await bootstrapAdmin();
-  const admin = db.raw.prepare("SELECT id FROM users WHERE email=?").get(ADMIN_EMAIL);
-  db.raw.prepare("DELETE FROM admin_mfa_credentials WHERE system='ico' AND subject=?").run(admin.id);
-  db.raw.prepare("DELETE FROM admin_mfa_sessions WHERE system='ico' AND subject=?").run(admin.id);
-  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  db.raw.prepare(`INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)`)
-    .run(await sha256(setupToken), admin.id, now + 3600, now);
   const authorization = await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' });
-  const reset = await call('/api/auth/admin/mfa/enroll/start', { method: 'POST', authorization, body: { setupToken } });
-  assert.equal(reset.response.status, 200, JSON.stringify(reset.value));
-  const replay = await call('/api/auth/admin/mfa/enroll/start', { method: 'POST', authorization, body: { setupToken } });
-  assert.equal(replay.response.status, 401);
-  const enrollment = reset.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1];
-  const activation = await call('/api/auth/admin/mfa/enroll/activate', { method: 'POST', cookie: `admin_mfa_enrollment=${enrollment}`, body: { code: await totpCode(reset.value.secret) } });
-  assert.equal(activation.response.status, 200);
-  assert.equal(activation.value.recoveryCodes.length, 10);
+  const reset = await call('/api/auth/admin/mfa/enroll/start', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization, body: { setupToken: 'x'.repeat(40) },
+  });
+  assert.equal(reset.response.status, 401);
 });
 
 test('public D1 blog API returns published content only', async () => {
@@ -416,6 +543,7 @@ test('blog admin rejects revoked, disabled, mismatched, and unallowlisted Fireba
   assert.equal(mismatch.response.status, 401);
 
   firebaseAccountOverride = null;
+  turnstileOverride = null;
   db.raw.prepare('UPDATE blog_admins SET revoked_at=? WHERE firebase_uid=?').run(new Date().toISOString(), 'firebase-admin-uid');
   const noAllowlist = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
   assert.equal(noAllowlist.response.status, 403);
@@ -558,29 +686,32 @@ test('ICO admin APIs reject requests until an MFA session is established', async
     assert.equal(missing.response.status, 401, `${path}: ${JSON.stringify(missing.value)}`);
   }
   const bootstrapWithoutTokens = await call('/api/auth/bootstrap-admin', { method: 'POST', body: { setupToken: '' } });
-  assert.equal(bootstrapWithoutTokens.response.status, 401);
+  assert.equal(bootstrapWithoutTokens.response.status, 404);
 });
 
 test('ICO TOTP rejects wrong, replayed, and expired-session attempts', async () => {
   await bootstrapAdmin();
-  const loginResponse = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' }), body: {} });
+  const loginResponse = await call('/api/auth/session', { method: 'POST', host: 'treasury.sphinxfnd.org', authorization: await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' }), body: {} });
   assert.equal(loginResponse.response.status, 202);
   const challenge = loginResponse.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1];
+  const passphrase = await call('/api/auth/admin/passphrase/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { passphrase: bootstrappedAdminPassphrase } });
+  assert.equal(passphrase.response.status, 200, JSON.stringify(passphrase.value));
   const candidateCodes = await Promise.all([-1, 0, 1].map((offset) => totpCode(bootstrappedAdminSecret, (Math.floor(Date.now() / 30_000) + offset) * 30_000)));
   let wrongCode = '000000';
   while (candidateCodes.includes(wrongCode)) wrongCode = String(Number(wrongCode) + 1).padStart(6, '0');
-  const wrong = await call('/api/auth/admin/mfa/verify', { method: 'POST', cookie: `admin_mfa_challenge=${challenge}`, body: { code: wrongCode } });
+  const wrong = await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { code: wrongCode } });
   assert.equal(wrong.response.status, 401);
   const credential = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=(SELECT id FROM users WHERE email=?)").get(ADMIN_EMAIL);
   const counter = Math.max(Math.floor(Date.now() / 30_000), credential.last_counter + 1);
   const code = await totpCode(bootstrappedAdminSecret, counter * 30_000);
-  const accepted = await call('/api/auth/admin/mfa/verify', { method: 'POST', cookie: `admin_mfa_challenge=${challenge}`, body: { code } });
+  const accepted = await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { code } });
   assert.equal(accepted.response.status, 200, JSON.stringify(accepted.value));
-  const replay = await call('/api/auth/admin/mfa/verify', { method: 'POST', cookie: `admin_mfa_challenge=${challenge}`, body: { code } });
+  const replay = await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challenge}`, body: { code } });
   assert.equal(replay.response.status, 401);
-  const second = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' }), body: {} });
+  const second = await call('/api/auth/session', { method: 'POST', host: 'treasury.sphinxfnd.org', authorization: await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' }), body: {} });
   const secondChallenge = second.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1];
-  const reused = await call('/api/auth/admin/mfa/verify', { method: 'POST', cookie: `admin_mfa_challenge=${secondChallenge}`, body: { code } });
+  await call('/api/auth/admin/passphrase/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${secondChallenge}`, body: { passphrase: bootstrappedAdminPassphrase } });
+  const reused = await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${secondChallenge}`, body: { code } });
   assert.equal(reused.response.status, 401);
   const session = accepted.response.headers.get('set-cookie')?.match(/admin_mfa_session=([^;,]+)/)?.[1];
   db.raw.prepare('UPDATE admin_mfa_sessions SET expires_at=? WHERE token_hash=?').run(Math.floor(Date.now() / 1000) - 1, await sha256(session));
@@ -620,6 +751,34 @@ test('the SPX subdomain serves the portal app at root and deep links', async () 
     assert.equal(await response.text(), 'portal app');
   }
   assert.deepEqual(assetPaths, Array(6).fill('/ico-portal-assets/'));
+
+  const sharedAssets = [];
+  env.ASSETS = { fetch: async (request) => { sharedAssets.push(new URL(request.url).pathname); return new Response('asset'); } };
+  for (const host of ['investor.sphinxfnd.org', 'treasury.sphinxfnd.org']) {
+    for (const path of ['/assets/sphinx-logo.jpg', '/assets/favicon.png', '/assets/favicon.ico', '/images/sphinx-og-image.jpg', '/site.webmanifest']) {
+      const response = await worker.fetch(new Request(`https://${host}${path}`), env, {});
+      assert.equal(response.status, 200);
+    }
+  }
+  assert.deepEqual(sharedAssets, [
+    '/assets/sphinx-logo.jpg', '/assets/favicon.png', '/assets/favicon.ico', '/images/sphinx-og-image.jpg', '/site.webmanifest',
+    '/assets/sphinx-logo.jpg', '/assets/favicon.png', '/assets/favicon.ico', '/images/sphinx-og-image.jpg', '/site.webmanifest',
+  ]);
+});
+
+test('Owner portal selection is hostname-only and strips legacy admin query parameters', async () => {
+  env.ASSETS = { fetch: async () => new Response('portal app') };
+  for (const path of ['/', '/register']) {
+    const response = await worker.fetch(new Request(`https://treasury.sphinxfnd.org${path}`), env, {});
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), 'https://treasury.sphinxfnd.org/login');
+  }
+  const ownerLogin = await worker.fetch(new Request('https://treasury.sphinxfnd.org/login?admin=1&redirect=%2Fadmin'), env, {});
+  assert.equal(ownerLogin.status, 302);
+  assert.equal(ownerLogin.headers.get('location'), 'https://treasury.sphinxfnd.org/login?redirect=%2Fadmin');
+  const legacyInvestor = await worker.fetch(new Request('https://spx.sphinxfnd.org/login?admin=1&tab=history'), env, {});
+  assert.equal(legacyInvestor.status, 308);
+  assert.equal(legacyInvestor.headers.get('location'), 'https://investor.sphinxfnd.org/login?tab=history');
 });
 
 test('audit events are append-only', () => {
@@ -683,6 +842,7 @@ test('portal Firebase session rejects malformed claims, unsupported providers, d
   const revoked = await call('/api/auth/session', { method: 'POST', authorization: await portalAuthorization(identity.email), body: {} });
   assert.equal(revoked.response.status, 401);
   firebaseAccountOverride = null;
+  turnstileOverride = null;
   assert.equal(db.raw.prepare('SELECT firebase_uid FROM users WHERE email=?').get(identity.email).firebase_uid, null);
 });
 
@@ -761,6 +921,9 @@ test('SPIF challenge uses only the site domain assigned to the Worker environmen
   const address = `SPIF ${Array(16).fill('1234').join(' ')}`;
 
   env.APP_ENV = 'staging';
+  // This test isolates hostname binding. Staging auth normally remains closed;
+  // explicitly enable it here so the request can reach the SPIF route.
+  env.PORTAL_AUTH_ENABLED = 'true';
   env.SPIF_SITE_DOMAIN = 'investor-staging.sphinxfnd.org';
   env.PORTAL_ORIGIN = 'https://investor-staging.sphinxfnd.org';
   env.PORTAL_ADMIN_DOMAIN = 'treasury-staging.sphinxfnd.org';
@@ -903,98 +1066,206 @@ test('foundation subdomain serves photos from /fnd/images with root fallback and
   assert.deepEqual(seen, ['/assets/favicon.png', '/site.webmanifest']);
 });
 
-test('treasury.sphinxfnd.org strictly accepts only foundersphinx@gmail.com via verified Google Sign-In', async () => {
-  env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
+test('Owner access uses only the exact Firebase UID allowlist and fails closed when removed or missing', async () => {
+  env.OWNER_FIREBASE_UIDS = 'uid-owner';
   const now = Math.floor(Date.now() / 1000);
   db.raw.prepare("INSERT INTO users(id,email,name,role,firebase_uid,status,created_at) VALUES(?,?,?,'admin',?,'active',?)")
-    .run('legacy-admin-id', 'sphinxfnd@gmail.com', 'Legacy Admin', 'uid-legacy', now);
+    .run('legacy-admin-id', 'owner-two@example.test', 'Legacy Admin', 'uid-legacy', now);
   db.raw.prepare("INSERT INTO users(id,email,name,role,firebase_uid,status,created_at) VALUES(?,?,?,'admin',?,'active',?)")
-    .run('owner-admin-id', 'foundersphinx@gmail.com', 'Owner Admin', 'uid-owner', now);
+    .run('owner-admin-id', 'owner@example.test', 'Owner Admin', 'uid-owner', now);
   db.raw.prepare("INSERT INTO admin_mfa_credentials(system,subject,secret_cipher,enabled_at,last_counter) VALUES('ico',?,'cipher',?,0)")
     .run('owner-admin-id', now);
+  await seedAdminPassphrase('owner-admin-id');
 
-  const legacyAttempt = await call('/api/auth/session', {
-    method: 'POST',
-    host: 'treasury.sphinxfnd.org',
-    authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'sphinxfnd@gmail.com', provider: 'google.com' }),
-    body: {},
+  const unauthorized = await call('/api/auth/session', {
+    method: 'POST', host: 'treasury.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'owner-two@example.test', provider: 'google.com' }), body: {},
   });
-  assert.equal(legacyAttempt.response.status, 403);
+  assert.equal(unauthorized.response.status, 403);
 
-  const passwordOwnerAttempt = await call('/api/auth/session', {
-    method: 'POST',
-    host: 'treasury.sphinxfnd.org',
-    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'foundersphinx@gmail.com', provider: 'password' }),
-    body: {},
+  const allowed = await call('/api/auth/session', {
+    method: 'POST', host: 'treasury.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'owner@example.test', provider: 'google.com' }), body: {},
   });
-  assert.equal(passwordOwnerAttempt.response.status, 401);
+  assert.equal(allowed.response.status, 202);
+  assert.equal(allowed.value.mfaRequired, true);
 
-  const validOwnerAttempt = await call('/api/auth/session', {
-    method: 'POST',
-    host: 'treasury.sphinxfnd.org',
-    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'foundersphinx@gmail.com', provider: 'google.com' }),
-    body: {},
+  env.OWNER_FIREBASE_UIDS = 'uid-legacy';
+  const removed = await call('/api/auth/session', {
+    method: 'POST', host: 'treasury.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'owner@example.test', provider: 'google.com' }), body: {},
   });
-  assert.equal(validOwnerAttempt.response.status, 202, JSON.stringify(validOwnerAttempt.value));
-  assert.equal(validOwnerAttempt.value.mfaRequired, true);
-  assert.equal(validOwnerAttempt.value.user.email, 'foundersphinx@gmail.com');
-
-  env.BOOTSTRAP_ADMIN_EMAIL = 'sphinxfnd@gmail.com';
-  const overriddenAttempt = await call('/api/auth/session', {
-    method: 'POST',
-    host: 'treasury.sphinxfnd.org',
-    authorization: await firebaseJwt({ uid: 'uid-legacy', email: 'sphinxfnd@gmail.com', provider: 'google.com' }),
-    body: {},
+  assert.equal(removed.response.status, 403);
+  env.OWNER_FIREBASE_UIDS = '';
+  const missing = await call('/api/auth/session', {
+    method: 'POST', host: 'treasury.sphinxfnd.org',
+    authorization: await firebaseJwt({ uid: 'uid-owner', email: 'owner@example.test', provider: 'google.com' }), body: {},
   });
-  assert.equal(overriddenAttempt.response.status, 403);
+  assert.equal(missing.response.status, 403);
 });
 
-test('foundersphinx@gmail.com can bootstrap Google Authenticator and recovery codes on treasury.sphinxfnd.org', async () => {
-  env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
-  const now = Math.floor(Date.now() / 1000);
-  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  db.raw.prepare("INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)")
-    .run(await sha256(setupToken), 'foundersphinx@gmail.com', now + 3600, now);
-
-  const authHeader = await firebaseJwt({
-    uid: 'uid-founder-bootstrap',
-    email: 'foundersphinx@gmail.com',
-    provider: 'google.com',
+test('legacy email bootstrap endpoint is removed', async () => {
+  const result = await call('/api/auth/bootstrap-admin', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', body: { setupToken: 'x'.repeat(40) },
   });
-  const start = await call('/api/auth/bootstrap-admin', {
+  assert.equal(result.response.status, 404);
+});
+
+test('Owner registration enforces passphrase, TOTP, recovery-code confirmation and a separate three-step login', async () => {
+  const uid = 'owner-flow-google-sub';
+  env.OWNER_FIREBASE_UIDS = uid;
+  const identity = await firebaseJwt({ uid, email: ADMIN_EMAIL, provider: 'google.com' });
+  const outsider = await firebaseJwt({ uid: 'not-owner-sub', email: 'other@example.test', provider: 'google.com' });
+
+  const denied = await call('/api/auth/owner/register/start', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: outsider, body: {},
+  });
+  assert.equal(denied.response.status, 403);
+
+  const started = await call('/api/auth/owner/register/start', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: {},
+  });
+  assert.equal(started.response.status, 200, JSON.stringify(started.value));
+  assert.equal(started.value.flowStep, 'passphrase_issued');
+  const setupCookie = started.response.headers.get('set-cookie')?.match(/owner_auth_flow=([^;,]+)/)?.[1];
+  assert.ok(setupCookie);
+
+  const skippedPhrase = await call('/api/auth/owner/register/totp/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { code: '000000' },
+  });
+  assert.equal(skippedPhrase.response.status, 409);
+  assert.equal((await call('/api/auth/owner/register/passphrase/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { passphrase: started.value.passphrase, downloaded: false },
+  })).response.status, 400);
+
+  const phraseVerified = await call('/api/auth/owner/register/passphrase/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { passphrase: started.value.passphrase, downloaded: true },
+  });
+  assert.equal(phraseVerified.response.status, 200, JSON.stringify(phraseVerified.value));
+  assert.equal(phraseVerified.value.flowStep, 'totp_pending');
+  const totpVerified = await call('/api/auth/owner/register/totp/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { code: await totpCode(phraseVerified.value.secret) },
+  });
+  assert.equal(totpVerified.response.status, 200, JSON.stringify(totpVerified.value));
+  assert.equal(totpVerified.value.recoveryCodes.length, 10);
+  assert.equal((await call('/api/auth/owner/register/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { downloaded: false, confirmed: false },
+  })).response.status, 400);
+  const completed = await call('/api/auth/owner/register/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { downloaded: true, confirmed: true },
+  });
+  assert.equal(completed.response.status, 200, JSON.stringify(completed.value));
+  assert.equal(completed.value.registered, false);
+  assert.equal(completed.value.flowStep, 'passkeys_pending');
+  assert.equal(Boolean(completed.response.headers.get('set-cookie')?.includes('admin_mfa_session=')), false);
+
+  // Enroll first passkey: still cannot finish registration or log in
+  const pk1 = await enrollTestOwnerPasskey({ flowCookie: `owner_auth_flow=${setupCookie}`, label: 'Owner passkey 1' });
+  assert.equal(pk1.enrolledPasskeys, 1);
+  const stillOne = await call('/api/auth/owner/register/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { downloaded: true, confirmed: true },
+  });
+  assert.equal(stillOne.response.status, 200);
+  assert.equal(stillOne.value.registered, false);
+  assert.equal(stillOne.value.enrolledPasskeys, 1);
+
+  // Enroll second distinct passkey and finish registration
+  const pk2 = await enrollTestOwnerPasskey({ flowCookie: `owner_auth_flow=${setupCookie}`, label: 'Owner passkey 2' });
+  assert.equal(pk2.enrolledPasskeys, 2);
+  const thirdOpts = await call('/api/auth/owner/register/passkeys/options', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: {},
+  });
+  assert.equal(thirdOpts.response.status, 409);
+
+  const finalized = await call('/api/auth/owner/register/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `owner_auth_flow=${setupCookie}`, body: { downloaded: true, confirmed: true },
+  });
+  assert.equal(finalized.response.status, 200, JSON.stringify(finalized.value));
+  assert.equal(finalized.value.registered, true);
+  assert.equal(Boolean(finalized.response.headers.get('set-cookie')?.includes('admin_mfa_session=')), false);
+
+  const user = db.raw.prepare('SELECT id,role,firebase_uid FROM users WHERE email=?').get(ADMIN_EMAIL);
+  assert.deepEqual({ role: user.role, uid: user.firebase_uid }, { role: 'admin', uid });
+  const repeat = await call('/api/auth/owner/register/start', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: {},
+  });
+  assert.equal(repeat.response.status, 409);
+
+  const userPortalElevationAttempt = await call('/api/auth/session?admin=1', {
+    method: 'POST', host: 'investor.sphinxfnd.org', authorization: identity, body: {},
+  });
+  assert.equal(userPortalElevationAttempt.response.status, 403);
+
+  const loginStart = await call('/api/auth/session', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: {},
+  });
+  assert.equal(loginStart.response.status, 202, JSON.stringify(loginStart.value));
+  assert.equal(loginStart.value.passphraseRequired, true);
+  const challengeCookie = loginStart.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1];
+  assert.ok(challengeCookie);
+  const phraseLogin = await call('/api/auth/admin/passphrase/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${challengeCookie}`, body: { passphrase: started.value.passphrase },
+  });
+  assert.equal(phraseLogin.response.status, 200, JSON.stringify(phraseLogin.value));
+  const loginCookie = phraseLogin.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1] || challengeCookie;
+  const loginMfa = await call('/api/auth/admin/mfa/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${loginCookie}`, body: { code: await totpCode(phraseVerified.value.secret, Date.now() + 30_000) },
+  });
+  assert.equal(loginMfa.response.status, 200, JSON.stringify(loginMfa.value));
+  assert.equal(loginMfa.value.passkeyRequired, true);
+  assert.equal(Boolean(loginMfa.response.headers.get('set-cookie')?.includes('admin_mfa_session=')), false);
+
+  // Passkey login required before session creation
+  const loginPkOpts = await call('/api/auth/owner/login/passkey/options', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${loginCookie}`, body: {},
+  });
+  assert.equal(loginPkOpts.response.status, 200, JSON.stringify(loginPkOpts.value));
+  const loginPkVerify = await call('/api/auth/owner/login/passkey/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${loginCookie}`,
+    body: { challengeId: loginPkOpts.value.challengeId, credential: await ownerAssertion(loginPkOpts.value) },
+  });
+  assert.equal(loginPkVerify.response.status, 200, JSON.stringify(loginPkVerify.value));
+  assert.ok(loginPkVerify.response.headers.get('set-cookie')?.includes('admin_mfa_session='));
+
+  // Replaying the login passkey challenge is rejected (challenge was already consumed)
+  const replayPk = await call('/api/auth/owner/login/passkey/verify', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', cookie: `admin_mfa_challenge=${loginCookie}`,
+    body: { challengeId: loginPkOpts.value.challengeId, credential: await ownerAssertion(loginPkOpts.value) },
+  });
+  assert.equal(replayPk.response.status, 403);
+
+  // 24-hour Owner lost-factor recovery hold revokes sessions and clears factors only after 24h
+  const recReq = await call('/api/auth/owner/recovery/request', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: {},
+  });
+  assert.equal(recReq.response.status, 201, JSON.stringify(recReq.value));
+  assert.equal(recReq.value.holdHours, 24);
+  const earlyRecComplete = await call('/api/auth/owner/recovery/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: { id: recReq.value.id },
+  });
+  assert.equal(earlyRecComplete.response.status, 409);
+  assert.equal(earlyRecComplete.value.code, 'OWNER_RECOVERY_HOLD_ACTIVE');
+  const blockedDuringHold = await call('/api/auth/session', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: {},
+  });
+  assert.equal(blockedDuringHold.response.status, 423);
+
+  db.raw.prepare('UPDATE owner_factor_recovery SET unlock_after_ms=? WHERE id=?').run(Date.now() - 1000, recReq.value.id);
+  const doneRec = await call('/api/auth/owner/recovery/complete', {
+    method: 'POST', host: 'treasury.sphinxfnd.org', authorization: identity, body: { id: recReq.value.id },
+  });
+  assert.equal(doneRec.response.status, 200, JSON.stringify(doneRec.value));
+  assert.equal(doneRec.value.reRegistrationRequired, true);
+  assert.equal(db.raw.prepare('SELECT COUNT(*) AS count FROM webauthn_credentials WHERE user_id=?').get(user.id).count, 0);
+  assert.equal(db.raw.prepare('SELECT COUNT(*) AS count FROM users WHERE id=?').get(user.id).count, 1);
+
+  // Staging vs prod rpId/origin enforcement rejects sphinxfnd.org and workers.dev
+  const badStaging = await worker.fetch(new Request('https://website-staging.sphinxfnd.workers.dev/api/auth/owner/register/start', {
     method: 'POST',
-    host: 'treasury.sphinxfnd.org',
-    authorization: authHeader,
-    body: { setupToken },
-  });
-  assert.equal(start.response.status, 200, JSON.stringify(start.value));
-  assert.match(start.value.otpauthUrl, /^otpauth:\/\/totp\//);
-  assert.match(start.value.otpauthUrl, /foundersphinx%40gmail\.com/);
-
-  const enrollmentCookie = start.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1];
-  assert.ok(enrollmentCookie);
-
-  const activate = await call('/api/auth/admin/mfa/enroll/activate', {
-    method: 'POST',
-    host: 'treasury.sphinxfnd.org',
-    cookie: `admin_mfa_enrollment=${enrollmentCookie}`,
-    body: { code: await totpCode(start.value.secret) },
-  });
-  assert.equal(activate.response.status, 200, JSON.stringify(activate.value));
-  assert.equal(activate.value.recoveryCodes.length, 10);
-
-  const setCookie = activate.response.headers.get('set-cookie') || '';
-  const session = setCookie.match(/admin_mfa_session=([^;,]+)/)?.[1];
-  const csrf = setCookie.match(/admin_mfa_csrf=([^;,]+)/)?.[1];
-  assert.ok(session && csrf);
-
-  const me = await call('/api/auth/me', {
-    host: 'treasury.sphinxfnd.org',
-    cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}`,
-  });
-  assert.equal(me.response.status, 200, JSON.stringify(me.value));
-  assert.equal(me.value.user.email, 'foundersphinx@gmail.com');
-  assert.equal(me.value.user.role, 'admin');
+    headers: { origin: 'https://website-staging.sphinxfnd.workers.dev', 'X-Portal-Request': '1', authorization: identity, 'X-Turnstile-Token': 'test-valid:website-staging.sphinxfnd.workers.dev' },
+    body: '{}',
+  }), { ...env, APP_ENV: 'staging', PORTAL_AUTH_ENABLED: 'true', SPIF_SITE_DOMAIN: 'investor-staging.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'treasury-staging.sphinxfnd.org', WEBAUTHN_RP_ID: 'treasury-staging.sphinxfnd.org' });
+  assert.equal(badStaging.status, 404);
 });
 
 test('public treasury endpoint returns real-time ZEC, BTC, ETH, USDT totals and stage sales with zero PII', async () => {
@@ -1588,10 +1859,20 @@ test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 W
   const nowSec = Math.floor(Date.now() / 1000);
   db.raw.prepare("INSERT INTO users (id, email, name, role, firebase_uid, status, disabled, created_at) VALUES (?, ?, 'Approver 2', 'admin', 'uid-admin-2', 'active', 0, ?)")
     .run(admin2Id, admin2Email, nowSec);
+  env.OWNER_FIREBASE_UIDS += ',uid-admin-2';
+  db.raw.prepare("INSERT INTO admin_mfa_credentials(system,subject,secret_cipher,enabled_at,last_counter) VALUES('ico',?,'test-cipher',?,-1)")
+    .run(admin2Id, nowSec);
+  await seedAdminPassphrase(admin2Id);
+  // Seed two distinct passkeys for approver 2 so its session passes the mandatory >=2 passkey invariant
+  for (const suffix of ['a', 'b']) {
+    db.raw.prepare("INSERT INTO webauthn_credentials (id, user_id, credential_id, public_key_spki, algorithm, sign_count, label, transports_json, created_at) VALUES (?, ?, ?, 'dummy-spki', 'ES256', 0, ?, '[]', ?)")
+      .run(`pk-admin2-${suffix}`, admin2Id, `cred-admin2-${suffix}`, `Approver 2 key ${suffix}`, new Date().toISOString());
+  }
   const admin2Token = 'admin2-mfa-tok';
   const admin2Csrf = 'admin2-csrf-tok';
+  const admin2SessionCreated = Math.floor(Date.now() / 1000) + 1;
   db.raw.prepare("INSERT INTO admin_mfa_sessions (token_hash, csrf_hash, system, subject, email, role, expires_at, created_at) VALUES (?, ?, 'ico', ?, ?, 'admin', ?, ?)")
-    .run(await sha256(admin2Token), await sha256(admin2Csrf), admin2Id, admin2Email, nowSec + 1800, nowSec);
+    .run(await sha256(admin2Token), await sha256(admin2Csrf), admin2Id, admin2Email, admin2SessionCreated + 1800, admin2SessionCreated);
   const admin2Cookie = `admin_mfa_session=${admin2Token}; admin_mfa_csrf=${admin2Csrf}`;
 
   // Fails closed without 2 distinct approvers configured
@@ -1630,7 +1911,7 @@ test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 W
   const secondApprove = await call(`/api/admin/treasury/proposals/${propId}/approve`, {
     method: 'POST', cookie: admin2Cookie, body: {},
   });
-  assert.equal(secondApprove.response.status, 200);
+  assert.equal(secondApprove.response.status, 200, JSON.stringify(secondApprove.value));
   assert.equal(secondApprove.value.status, 'Ready');
 
   // Execution blocked before 24 hours elapse
@@ -1640,91 +1921,81 @@ test('two-approval 24-hour treasury timelock, 48-hour recovery hold, and ES256 W
   assert.equal(tooEarly.response.status, 409);
   assert.equal(tooEarly.value.code, 'TIMELOCK_ACTIVE');
 
-  // Test ES256 WebAuthn passkey registration, enforcement, and assertion
-  env.OWNER_REQUIRE_PASSKEY = 'true';
-  const blockedNoPasskey = await call(`/api/admin/treasury/proposals/${propId}/execute`, {
-    method: 'POST', cookie: admin1.cookie, body: {},
+  // Mandatory fresh passkey step-up check applies without any OWNER_REQUIRE_PASSKEY flag
+  const missingGrant = await call(`/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST', cookie: admin1.cookie, passkeyGrant: false, body: {},
   });
-  assert.equal(blockedNoPasskey.response.status, 403);
-  assert.equal(blockedNoPasskey.value.code, 'PASSKEY_ENROLLMENT_REQUIRED');
+  assert.equal(missingGrant.response.status, 403);
+  assert.equal(missingGrant.value.code, 'PASSKEY_STEPUP_REQUIRED');
 
-  const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const jwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
-  const xBytes = Buffer.from(jwk.x, 'base64url');
-  const yBytes = Buffer.from(jwk.y, 'base64url');
-  const regOpts = await call('/api/auth/passkey/register/options', { method: 'POST', cookie: admin1.cookie, body: {} });
-  assert.equal(regOpts.response.status, 200);
-
-  // Build minimal CBOR COSE ES256 key & attestationObject
-  const coseKey = Buffer.concat([
-    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]), xBytes,
-    Buffer.from([0x22, 0x58, 0x20]), yBytes,
-  ]);
-  const credId = Buffer.from('test-cred-id-0001');
-  const rpHash = createHash('sha256').update('investor.sphinxfnd.org').digest();
-  const flags = Buffer.from([0x45]); // UP | UV | AT
-  const signCount0 = Buffer.alloc(4);
-  const aaguid = Buffer.alloc(16);
-  const credLen = Buffer.from([(credId.length >> 8) & 0xff, credId.length & 0xff]);
-  const authData = Buffer.concat([rpHash, flags, signCount0, aaguid, credLen, credId, coseKey]);
-  const attPrefix = Buffer.from([0xa1, 0x68, ...Buffer.from('authData'), 0x58, authData.length]);
-  const attestationObject = Buffer.concat([attPrefix, authData]).toString('base64url');
-  const regClientData = Buffer.from(JSON.stringify({
-    type: 'webauthn.create', challenge: regOpts.value.options.challenge, origin: 'https://investor.sphinxfnd.org',
-  })).toString('base64url');
-
-  const regVerify = await call('/api/auth/passkey/register/verify', {
-    method: 'POST', cookie: admin1.cookie,
-    body: { challengeId: regOpts.value.challengeId, label: 'Test YubiKey', credential: { response: { clientDataJSON: regClientData, attestationObject } } },
-  });
-  assert.equal(regVerify.response.status, 201, JSON.stringify(regVerify.value));
-
-  // Helper to convert P1363 64-byte ECDSA sig to DER for WebAuthn assertion payload
-  const p1363ToDer = (raw) => {
-    const encInt = (buf) => {
-      let i = 0; while (i < buf.length - 1 && buf[i] === 0) i++;
-      const s = buf.subarray(i);
-      const pad = (s[0] & 0x80) ? Buffer.concat([Buffer.from([0]), s]) : s;
-      return Buffer.concat([Buffer.from([0x02, pad.length]), pad]);
-    };
-    const body = Buffer.concat([encInt(raw.subarray(0, 32)), encInt(raw.subarray(32, 64))]);
-    return Buffer.concat([Buffer.from([0x30, body.length]), body]);
-  };
-
-  // Sign WebAuthn assertion with signCount = 1
-  const authOpts = await call('/api/auth/passkey/auth/options', { method: 'POST', cookie: admin1.cookie, body: {} });
-  assert.equal(authOpts.response.status, 200);
-  const authClientDataBytes = Buffer.from(JSON.stringify({
-    type: 'webauthn.get', challenge: authOpts.value.options.challenge, origin: 'https://investor.sphinxfnd.org',
-  }));
-  const authCount1 = Buffer.from([0, 0, 0, 1]);
-  const getAuthData = Buffer.concat([rpHash, Buffer.from([0x05]), authCount1]); // UP | UV
-  const signedData = Buffer.concat([getAuthData, createHash('sha256').update(authClientDataBytes).digest()]);
-  const rawSig = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, signedData));
-  const authVerify = await call('/api/auth/passkey/auth/verify', {
+  // Step-up bound to a different path or body fails closed
+  const execBody = {};
+  const stepOpts = await call('/api/auth/passkey/stepup/options', {
     method: 'POST', cookie: admin1.cookie,
     body: {
-      challengeId: authOpts.value.challengeId,
-      credential: {
-        id: credId.toString('base64url'),
-        response: {
-          clientDataJSON: authClientDataBytes.toString('base64url'),
-          authenticatorData: getAuthData.toString('base64url'),
-          signature: p1363ToDer(rawSig).toString('base64url'),
-        },
-      },
+      method: 'POST',
+      path: `/api/admin/treasury/proposals/${propId}/execute`,
+      bodyHash: createHash('sha256').update(JSON.stringify(execBody)).digest('base64url'),
     },
   });
-  assert.equal(authVerify.response.status, 200, JSON.stringify(authVerify.value));
-
-  // Fast-forward 24h timelock and execute proposal
-  db.raw.prepare('UPDATE treasury_proposals SET execute_after_ms=? WHERE id=?').run(Date.now() - 1000, propId);
-  const exec = await call(`/api/admin/treasury/proposals/${propId}/execute`, {
-    method: 'POST', cookie: admin1.cookie, body: {},
+  assert.equal(stepOpts.response.status, 200, JSON.stringify(stepOpts.value));
+  const stepVerify = await call('/api/auth/passkey/stepup/verify', {
+    method: 'POST', cookie: admin1.cookie,
+    body: { challengeId: stepOpts.value.challengeId, credential: await ownerAssertion(stepOpts.value) },
   });
-  assert.equal(exec.response.status, 200, JSON.stringify(exec.value));
+  assert.equal(stepVerify.response.status, 200, JSON.stringify(stepVerify.value));
+  const boundGrant = stepVerify.value.grant;
+
+  // Mismatched body fails closed
+  const badBodyReq = new Request(`https://treasury.sphinxfnd.org/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST',
+    headers: {
+      origin: 'https://treasury.sphinxfnd.org',
+      'content-type': 'application/json',
+      'X-Portal-Request': '1',
+      cookie: admin1.cookie,
+      'X-CSRF-Token': admin1.cookie.match(/admin_mfa_csrf=([^;]+)/)?.[1] || '',
+      'X-Owner-Action-Grant': boundGrant,
+    },
+    body: JSON.stringify({ tampered: true }),
+  });
+  const badBodyRes = await worker.fetch(badBodyReq, env, {});
+  assert.equal(badBodyRes.status, 403);
+  assert.equal((await badBodyRes.json()).code, 'PASSKEY_STEPUP_REQUIRED');
+
+  // Fast-forward 24h timelock and execute proposal with the valid single-use step-up grant
+  db.raw.prepare('UPDATE treasury_proposals SET execute_after_ms=? WHERE id=?').run(Date.now() - 1000, propId);
+  const execReq = new Request(`https://treasury.sphinxfnd.org/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST',
+    headers: {
+      origin: 'https://treasury.sphinxfnd.org',
+      'content-type': 'application/json',
+      'X-Portal-Request': '1',
+      cookie: admin1.cookie,
+      'X-CSRF-Token': admin1.cookie.match(/admin_mfa_csrf=([^;]+)/)?.[1] || '',
+      'X-Owner-Action-Grant': boundGrant,
+    },
+    body: JSON.stringify(execBody),
+  });
+  const execRes = await worker.fetch(execReq, env, {});
+  assert.equal(execRes.status, 200, await execRes.clone().text());
   const storedCfg = JSON.parse(db.raw.prepare("SELECT value_json FROM portal_config WHERE key='treasury'").get().value_json);
   assert.equal(storedCfg.btcWatchXpub, xpub);
+
+  // Replaying the consumed grant is rejected
+  const replayExecReq = new Request(`https://treasury.sphinxfnd.org/api/admin/treasury/proposals/${propId}/execute`, {
+    method: 'POST',
+    headers: {
+      origin: 'https://treasury.sphinxfnd.org',
+      'content-type': 'application/json',
+      'X-Portal-Request': '1',
+      cookie: admin1.cookie,
+      'X-CSRF-Token': admin1.cookie.match(/admin_mfa_csrf=([^;]+)/)?.[1] || '',
+      'X-Owner-Action-Grant': boundGrant,
+    },
+    body: JSON.stringify(execBody),
+  });
+  assert.equal((await worker.fetch(replayExecReq, env, {})).status, 403);
 
   // Public portal response reports configured without exposing raw xpub
   const portal = await call('/api/portal', { cookie: admin1.cookie });
@@ -1786,8 +2057,21 @@ test('Worker verifier SSRF guards, testnet contract enforcement, and determinist
   );
 });
 
-test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, peppered HMAC rotation, 80-bit codes, step-order enforcement, legacy blocking, lockout, and 48h hold', async () => {
-  env.BOOTSTRAP_ADMIN_EMAIL = 'foundersphinx@gmail.com';
+test('Worker accepts Argon2id only and rejects legacy HMAC passphrase and recovery hashes', async () => {
+  const hmacKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.AUTH_PEPPER), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const legacyValue = await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode('legacy fixture only'));
+  const legacyHash = Buffer.from(legacyValue).toString('base64url');
+  for (const purpose of ['passphrase', 'recovery_code']) {
+    const check = await verifyPepperedSecret(env, {
+      purpose, system: 'ico', subject: 'fake-owner-uid', secret: 'test fixture', salt: 'AAAAAAAAAAAAAAAAAAAAAA',
+      storedHash: legacyHash, storedPepperVersion: '1',
+    });
+    assert.deepEqual(check, { ok: false, needsRehash: false });
+  }
+});
+
+test('Investor & Owner auth: Google-only, invitation-only, 4-step registration, 3-step login, Argon2id pepper rotation, 80-bit codes, step-order enforcement, legacy blocking, lockout, and 48h hold', async () => {
+  env.OWNER_FIREBASE_UIDS = portalUid('owner@example.test');
   const now = Math.floor(Date.now() / 1000);
   const recoveryAlphabet = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){3}$/;
 
@@ -1958,35 +2242,34 @@ test('Investor & Admin auth: Google-only, 4-step registration, 3-step login, pep
   assert.equal(triggerLock.value.code, 'ACCOUNT_LOCKED');
   assert.equal((await call('/api/auth/investor/login/start', { method: 'POST', authorization: googleInvToken, body: {} })).response.status, 429);
 
-  // 12) Admin 80-bit peppered recovery codes + safe revocation of legacy unpeppered codes without locking out owner
-  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  db.raw.prepare("INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'ico',?,?,NULL,?)")
-    .run(await sha256(setupToken), 'foundersphinx@gmail.com', now + 3600, now);
-  const googleAdminToken = await firebaseJwt({ uid: 'uid-founder-audit', email: 'foundersphinx@gmail.com', provider: 'google.com' });
-  const admStart = await call('/api/auth/bootstrap-admin', { method: 'POST', host: 'treasury.sphinxfnd.org', authorization: googleAdminToken, body: { setupToken } });
-  assert.equal(admStart.response.status, 200);
-  const admEnrollCookie = `admin_mfa_enrollment=${admStart.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1]}`;
-  const admAct = await call('/api/auth/admin/mfa/enroll/activate', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admEnrollCookie, body: { code: await totpCode(admStart.value.secret) } });
-  assert.equal(admAct.response.status, 200);
-  assert.equal(admAct.value.recoveryCodes.length, 10);
-  for (const code of admAct.value.recoveryCodes) assert.match(code, recoveryAlphabet);
-  const admSessionCookie = `admin_mfa_session=${admAct.response.headers.get('set-cookie')?.match(/admin_mfa_session=([^;,]+)/)?.[1]}; admin_mfa_csrf=${admAct.response.headers.get('set-cookie')?.match(/admin_mfa_csrf=([^;,]+)/)?.[1]}`;
+  // 12) Owner setup uses the same UID-gated registration state machine.
+  await bootstrapAdmin();
+  const googleAdminToken = await portalAuthorization(ADMIN_EMAIL, { provider: 'google.com' });
+  const admRow = db.raw.prepare('SELECT id FROM users WHERE email=?').get(ADMIN_EMAIL);
+  assert.ok(admRow);
+  const admPassphrase = bootstrappedAdminPassphrase;
+  const admSession = await login(ADMIN_EMAIL, '');
+  assert.equal(admSession.response.status, 200);
+  const admSessionCookie = admSession.cookie;
 
   // Simulate pre-existing legacy unpeppered admin recovery code row: MUST be rejected while TOTP still works
-  const admRow = db.raw.prepare("SELECT id FROM users WHERE email='foundersphinx@gmail.com'").get();
   const legacyCodeHash = await sha256(`ico:${admRow.id}:LEGACY123456`);
   db.raw.prepare("INSERT INTO admin_mfa_recovery_codes(code_hash,system,subject,used_at,created_at,pepper_version,salt,revoked_at) VALUES(?,'ico',?,NULL,?,NULL,NULL,NULL)")
     .run(legacyCodeHash, admRow.id, now);
   const admChall = await call('/api/auth/session', { method: 'POST', host: 'treasury.sphinxfnd.org', authorization: googleAdminToken, body: {} });
   const admChallCookie = `admin_mfa_challenge=${admChall.response.headers.get('set-cookie')?.match(/admin_mfa_challenge=([^;,]+)/)?.[1]}`;
+  const admPassphraseResult = await call('/api/auth/admin/passphrase/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admChallCookie, body: { passphrase: admPassphrase } });
+  assert.equal(admPassphraseResult.response.status, 200, JSON.stringify(admPassphraseResult.value));
   assert.equal((await call('/api/auth/admin/mfa/verify', { method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admChallCookie, body: { code: 'LEGACY123456' } })).response.status, 401);
 
   // Admin can regenerate 10 fresh 80-bit codes using a fresh TOTP code (owner NOT locked out)
+  db.raw.prepare("UPDATE admin_mfa_credentials SET last_counter=? WHERE system='ico' AND subject=?")
+    .run(Math.floor(Date.now() / 30_000) - 1, admRow.id);
   const admCred = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='ico' AND subject=?").get(admRow.id);
   const regenCounter = Math.max(Math.floor(Date.now() / 30_000), admCred.last_counter + 1);
   const regen = await call('/api/auth/admin/mfa/recovery-codes/regenerate', {
     method: 'POST', host: 'treasury.sphinxfnd.org', cookie: admSessionCookie,
-    body: { code: await totpCode(admStart.value.secret, regenCounter * 30_000) },
+    body: { code: await totpCode(bootstrappedAdminSecret, regenCounter * 30_000) },
   });
   assert.equal(regen.response.status, 200, JSON.stringify(regen.value));
   assert.equal(regen.value.entropyBits, 80);
