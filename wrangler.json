@@ -22,7 +22,8 @@
     "SPHINX_CHAIN_ID": "7331",
     "FIREBASE_PROJECT_ID": "sphinx-fnd",
     "FIREBASE_WEB_API_KEY": "AIzaSyCAaMDLQ0WsSPew6UWHo3KSS4yG8mvf3ls",
-    "WEBAUTHN_RP_ID": "treasury.sphinxfnd.org"
+    "WEBAUTHN_RP_ID": "treasury.sphinxfnd.org",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHE2RdZzVr_13Yka"
   },
   "routes": [
     {

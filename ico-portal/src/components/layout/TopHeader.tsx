@@ -78,13 +78,15 @@ export function TopHeader({ onOpenMobileMenu }: TopHeaderProps) {
     breadcrumb: [isAdmin ? 'Admin Console' : 'Investor Portal'],
   };
 
+  const activeInvestorId = activeInvestor?.id ?? '';
+
   const scopedNotifications = useMemo(() => {
     return notifications.filter((n) =>
       isAdmin
         ? n.recipientRole === 'admin'
-        : n.recipientRole === 'investor' && n.investorId === activeInvestor.id
+        : Boolean(activeInvestorId) && n.recipientRole === 'investor' && n.investorId === activeInvestorId
     );
-  }, [notifications, isAdmin, activeInvestor.id]);
+  }, [notifications, isAdmin, activeInvestorId]);
 
   const unreadCount = scopedNotifications.filter((n) => !n.read).length;
 
@@ -93,7 +95,7 @@ export function TopHeader({ onOpenMobileMenu }: TopHeaderProps) {
     if (!q) return [];
     const scopedInvestments = isAdmin
       ? investments
-      : investments.filter((i) => i.investorId === activeInvestor.id);
+      : investments.filter((i) => i.investorId === activeInvestorId);
 
     const matchedInvestments = scopedInvestments
       .filter(
@@ -106,11 +108,11 @@ export function TopHeader({ onOpenMobileMenu }: TopHeaderProps) {
       .slice(0, 5);
 
     return matchedInvestments;
-  }, [searchQuery, isAdmin, investments, activeInvestor.id]);
+  }, [searchQuery, isAdmin, investments, activeInvestorId]);
 
   const initials = isAdmin
     ? 'MS'
-    : activeInvestor.name
+    : (activeInvestor?.name || session.adminEmail || 'IN')
         .split(' ')
         .map((w) => w[0])
         .join('')
@@ -203,7 +205,7 @@ export function TopHeader({ onOpenMobileMenu }: TopHeaderProps) {
         </div>
 
         {/* Connected Investor Wallet */}
-        {!isAdmin && (
+        {!isAdmin && activeInvestor?.walletAddress && (
           <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
             <Wallet className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             <code className="font-mono text-slate-200">{truncateAddress(activeInvestor.walletAddress, 6, 4)}</code>

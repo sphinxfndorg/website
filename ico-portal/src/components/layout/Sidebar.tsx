@@ -168,7 +168,7 @@ export function Sidebar({
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-400">Network</span>
               <span className="text-slate-200 font-medium truncate">
-                {isAdmin ? 'Multi-Chain Treasury' : activeInvestor.preferredNetwork.split(' ')[0]}
+                {isAdmin ? 'Multi-Chain Treasury' : (activeInvestor?.preferredNetwork?.split(' ')[0] ?? '—')}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -188,15 +188,15 @@ export function Sidebar({
           {!collapsed ? (
             <div className="min-w-0">
               <div className="text-xs font-semibold text-white truncate">
-                {isAdmin ? session.adminName : activeInvestor.name}
+                {isAdmin ? session.adminName : (activeInvestor?.name ?? session.adminEmail)}
               </div>
               <div className="text-[11px] font-mono text-slate-400 truncate">
-                {isAdmin ? 'Administrator' : activeInvestor.id}
+                {isAdmin ? 'Administrator' : (activeInvestor?.id ?? '')}
               </div>
             </div>
           ) : (
             <div className="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-xs font-semibold text-slate-200 mx-auto">
-              {isAdmin ? 'AD' : activeInvestor.name.slice(0, 2).toUpperCase()}
+              {isAdmin ? 'AD' : (activeInvestor?.name ?? session.adminEmail ?? 'IN').slice(0, 2).toUpperCase()}
             </div>
           )}
 

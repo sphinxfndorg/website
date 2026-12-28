@@ -43,7 +43,7 @@ async function takeTurnstileToken(): Promise<string> {
     const timer = window.setTimeout(() => {
       turnstileWaiters.delete(done);
       reject(new PortalApiError('Complete the Turnstile security check, then try again.', 400, 'TURNSTILE_REQUIRED'));
-    }, 120_000);
+    }, 15_000);
     done = (token: string) => {
       window.clearTimeout(timer);
       turnstileWaiters.delete(done);
