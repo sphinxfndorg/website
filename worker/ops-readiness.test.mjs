@@ -511,8 +511,14 @@ test('staging Firebase client and Worker configs are separate from production', 
   assert.notEqual(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, workerConfig.vars.WEBAUTHN_RP_ID);
   assert.notEqual(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, 'sphinxfnd.org');
   const csp = publicConfig.headers.get('Content-Security-Policy') || '';
-  assert.ok(csp.includes('https://challenges.cloudflare.com'));
-  assert.ok(csp.includes('https://sphinx-fnd-staging.firebaseapp.com'));
+  const directives = new Map(
+    csp.split(';').map((part) => part.trim()).filter(Boolean).map((part) => {
+      const [name, ...values] = part.split(/\s+/);
+      return [name, new Set(values)];
+    }),
+  );
+  assert.ok(directives.get('frame-src')?.has('https://challenges.cloudflare.com'));
+  assert.ok(directives.get('frame-src')?.has('https://sphinx-fnd-staging.firebaseapp.com'));
 });
 
 test('migrations 0007-0008 safely upgrade a populated legacy 0001-0006 schema', async () => {

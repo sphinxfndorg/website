@@ -572,22 +572,39 @@ test('API responses carry the security header policy', async () => {
   assert.match(staticResponse.headers.get('content-security-policy'), /script-src/);
   assert.equal(staticResponse.headers.get('x-content-type-options'), 'nosniff');
   const policy = staticResponse.headers.get('content-security-policy');
+  const directives = new Map(
+    policy.split(';').map((part) => part.trim()).filter(Boolean).map((part) => {
+      const [name, ...values] = part.split(/\s+/);
+      return [name, new Set(values)];
+    }),
+  );
   assert.doesNotMatch(policy, /(?:https?:\/\/)?\*\./, 'CSP must not include broad host wildcards');
-  assert.match(policy, /https:\/\/firebaseappcheck\.googleapis\.com/);
-  assert.match(policy, /https:\/\/recaptchaenterprise\.googleapis\.com/);
-  assert.match(policy, /https:\/\/www\.recaptcha\.net/);
+  assert.ok(directives.get('connect-src')?.has('https://firebaseappcheck.googleapis.com'));
+  assert.ok(directives.get('connect-src')?.has('https://recaptchaenterprise.googleapis.com'));
+  assert.ok(directives.get('connect-src')?.has('https://www.recaptcha.net'));
+  const { parse } = await import('parse5');
+  const walk = (node, visit) => {
+    visit(node);
+    if (Array.isArray(node.childNodes)) {
+      for (const child of node.childNodes) walk(child, visit);
+    }
+  };
   for (const filename of ['../fnd/index.html', '../wp/index.html']) {
     const html = readFileSync(new URL(filename, import.meta.url), 'utf8');
-    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-      if (/\bsrc\s*=/.test(match[1]) || /\btype\s*=\s*["']application\/ld\+json["']/.test(match[1]) || !match[2].trim()) continue;
-      const hash = createHash('sha256').update(match[2]).digest('base64');
-      assert.ok(policy.includes(`'sha256-${hash}'`), `CSP must allow only the exact inline script hash in ${filename}`);
-    }
-    for (const match of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-      if (!match[1].trim()) continue;
-      const hash = createHash('sha256').update(match[1]).digest('base64');
-      assert.ok(policy.includes(`'sha256-${hash}'`), `CSP must allow only the exact inline style hash in ${filename}`);
-    }
+    const doc = parse(html);
+    walk(doc, (node) => {
+      const attrs = new Map((node.attrs || []).map((a) => [a.name.toLowerCase(), a.value]));
+      const text = (node.childNodes || []).map((c) => c.value || '').join('');
+      if (node.tagName === 'script') {
+        if (attrs.has('src') || (attrs.get('type') || '').toLowerCase() === 'application/ld+json' || !text.trim()) return;
+        const hash = createHash('sha256').update(text).digest('base64');
+        assert.ok(directives.get('script-src')?.has(`'sha256-${hash}'`), `CSP must allow only the exact inline script hash in ${filename}`);
+      }
+      if (node.tagName === 'style' && text.trim()) {
+        const hash = createHash('sha256').update(text).digest('base64');
+        assert.ok(directives.get('style-src')?.has(`'sha256-${hash}'`), `CSP must allow only the exact inline style hash in ${filename}`);
+      }
+    });
   }
 });
 

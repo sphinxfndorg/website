@@ -103,8 +103,25 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, '../dist');
+    const spaHits = new Map<string, { count: number; resetAt: number }>();
+    const spaRateLimit = (req: Request, res: Response, next: NextFunction) => {
+      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      const now = Date.now();
+      const entry = spaHits.get(ip);
+      if (!entry || entry.resetAt <= now) {
+        spaHits.set(ip, { count: 1, resetAt: now + 60_000 });
+        next();
+        return;
+      }
+      entry.count += 1;
+      if (entry.count > 300) {
+        res.status(429).send('Too many requests.');
+        return;
+      }
+      next();
+    };
     app.use(express.static(distDir));
-    app.use((_req, res) => {
+    app.use(spaRateLimit, (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
