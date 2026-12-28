@@ -60,8 +60,9 @@ export function LoginPage() {
     navigate(returnPath ?? '/', { replace: true });
   };
 
-  const finishLogin = async (idToken: string, userEmail: string, skipSetup = false) => {
-    if (setupRequested && !skipSetup) {
+  const finishLogin = async (idToken: string, userEmail: string, skipSetup = false, forceSetup = false) => {
+    if ((setupRequested || forceSetup) && !skipSetup) {
+      setSetupRequested(true);
       setSetupAuth({ idToken, email: userEmail });
       setError('');
       setNotice('');
@@ -275,18 +276,21 @@ export function LoginPage() {
     setError('');
     setNotice('');
     setSetupRequested(true);
-    if (firebaseAuth.currentUser) {
-      setBusy(true);
-      try {
-        if (await refreshVerified(firebaseAuth.currentUser)) {
-          const idToken = await firebaseIdToken(firebaseAuth.currentUser);
-          setSetupAuth({ idToken, email: firebaseAuth.currentUser.email || '' });
-        }
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Please sign in with Google again.');
-      } finally {
-        setBusy(false);
+    setBusy(true);
+    try {
+      // Always perform a fresh Google sign-in so Firebase auth_time is within the 10-minute Worker limit.
+      const result = await beginGoogleSignIn();
+      if (!(await refreshVerified(result.user))) {
+        await sendVerificationEmail(result.user);
+        setNotice('Please verify your Google account email, then try again.');
+        return;
       }
+      const idToken = await firebaseIdToken(result.user);
+      await finishLogin(idToken, result.user.email || '', false, true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Please sign in with Google again.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -381,6 +385,12 @@ export function LoginPage() {
             <OwnerAuthWizard
               idToken={setupAuth.idToken}
               email={setupAuth.email}
+              onReauth={() => {
+                setSetupAuth(null);
+                setError('');
+                setNotice('');
+                void startAdminSetup();
+              }}
               onRegistered={async () => {
                 const identity = setupAuth;
                 setSetupAuth(null);
