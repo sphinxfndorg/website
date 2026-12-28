@@ -8,6 +8,8 @@ test('staging uses its own Worker, closed payment flag, host, assets, and isolat
   const staging = config.env.staging;
   assert.equal(config.keep_vars, true);
   assert.equal(staging.name, 'website-staging');
+  assert.equal(staging.workers_dev, false);
+  assert.equal(staging.preview_urls, false);
   assert.equal(staging.vars.APP_ENV, 'staging');
   assert.equal(staging.vars.PAYMENTS_ENABLED, 'false');
   assert.equal(staging.vars.SPIF_SITE_DOMAIN, 'investor-staging.sphinxfnd.org');
@@ -34,6 +36,7 @@ test('production domain and production D1 remain separate from staging configura
   assert.equal(config.vars.WEBAUTHN_RP_ID, 'treasury.sphinxfnd.org');
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
+  assert.ok(config.compatibility_flags.includes('fetch_redirect_error'));
   assert.equal(config.d1_databases[0].database_name, 'sphinx-ico-portal');
   assert.ok(config.routes.some((route) => route.pattern === 'spx.sphinxfnd.org' && route.custom_domain));
   assert.ok(config.routes.some((route) => route.pattern === 'adm.sphinxfnd.org' && route.custom_domain));

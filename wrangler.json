@@ -73,13 +73,14 @@
     "not_found_handling": "single-page-application"
   },
   "compatibility_flags": [
-    "nodejs_compat"
+    "nodejs_compat",
+    "fetch_redirect_error"
   ],
   "keep_vars": true,
   "env": {
     "staging": {
       "name": "website-staging",
-      "workers_dev": true,
+      "workers_dev": false,
       "vars": {
         "PAYMENTS_ENABLED": "false",
         "APP_ENV": "staging",

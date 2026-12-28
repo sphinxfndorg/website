@@ -34,8 +34,7 @@ export function investorPortalLoginUrl(): string {
 }
 
 export function sphinxSiteOrigin(): string {
-  const isStaging = typeof window !== 'undefined' && window.location.hostname.includes('staging');
-  return isStaging ? 'https://website-staging.sphinxfnd.workers.dev' : SPHINX_LINKS.website;
+  return SPHINX_LINKS.website;
 }
 
 export const VISUAL_ASSETS = {

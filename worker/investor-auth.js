@@ -692,6 +692,9 @@ export async function handleInvestorAuthRoutes(request, env, url, { verifiedPort
     if (configErr) return configErr;
     const user = await currentUser(request, env);
     if (!user || user.role !== 'investor') return json({ error: 'Authenticated investor session required.' }, 401);
+    if (!await checkOpsRateLimit(env, `inv-regen-codes:${user.id}`, 8, 900)) {
+      return json({ error: 'Too many recovery code requests. Try again later.', code: 'RATE_LIMITED' }, 429);
+    }
     const body = await readJsonRequest(request);
     const cred = await env.DB.prepare('SELECT * FROM investor_auth_credentials WHERE user_id=?').bind(user.id).first();
     if (!cred?.enrolled_at) return json({ error: 'Investor enrollment required.' }, 403);
@@ -772,13 +775,16 @@ export async function handleInvestorAuthRoutes(request, env, url, { verifiedPort
       return json({ error: 'Owner review and approval is required before completing this recovery hold.', code: 'OWNER_REVIEW_REQUIRED' }, 409);
     }
     const now = Math.floor(nowMs / 1000);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE recovery_holds SET status='Completed', completed_at_ms=? WHERE id=? AND status='Approved'").bind(nowMs, hold.id),
-      env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(user.id),
-      env.DB.prepare('DELETE FROM investor_auth_flows WHERE user_id=?').bind(user.id),
-      env.DB.prepare('UPDATE investor_recovery_codes SET revoked_at=? WHERE user_id=? AND used_at IS NULL AND revoked_at IS NULL').bind(now, user.id),
-      env.DB.prepare('DELETE FROM investor_auth_credentials WHERE user_id=?').bind(user.id),
+    const holdResults = await env.DB.batch([
+      env.DB.prepare("UPDATE recovery_holds SET status='Completed', completed_at_ms=? WHERE id=? AND user_id=? AND status='Approved' AND unlock_after_ms<=?").bind(nowMs, hold.id, user.id, nowMs),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM recovery_holds WHERE id=? AND user_id=? AND status='Completed' AND completed_at_ms=?)").bind(user.id, hold.id, user.id, nowMs),
+      env.DB.prepare("DELETE FROM investor_auth_flows WHERE user_id=? AND EXISTS (SELECT 1 FROM recovery_holds WHERE id=? AND user_id=? AND status='Completed' AND completed_at_ms=?)").bind(user.id, hold.id, user.id, nowMs),
+      env.DB.prepare("UPDATE investor_recovery_codes SET revoked_at=? WHERE user_id=? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM recovery_holds WHERE id=? AND user_id=? AND status='Completed' AND completed_at_ms=?)").bind(now, user.id, hold.id, user.id, nowMs),
+      env.DB.prepare("DELETE FROM investor_auth_credentials WHERE user_id=? AND EXISTS (SELECT 1 FROM recovery_holds WHERE id=? AND user_id=? AND status='Completed' AND completed_at_ms=?)").bind(user.id, hold.id, user.id, nowMs),
     ]);
+    if (!holdResults[0]?.meta?.changes) {
+      return json({ error: 'Recovery hold is no longer approved or was already completed.', code: 'HOLD_CLOSED' }, 409);
+    }
     await writeAuthAudit(env, user.id, user.email, 'Investor Lost-Factor Hold Completed', hold.id, 'Cleared old sessions, MFA credentials, and recovery codes; investor must complete full 4-step re-enrollment.');
     await enqueueAlert(env, {
       eventType: 'recovery_hold_completed',
