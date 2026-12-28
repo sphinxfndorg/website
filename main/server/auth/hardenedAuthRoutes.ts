@@ -281,12 +281,13 @@ export const CSRF_COOKIE_NAME = 'sphinx_auth_csrf';
 
 function parseCookies(req: Request): Record<string, string> {
   const header = req.headers.cookie;
-  if (!header) return {};
-  const map: Record<string, string> = {};
+  const map = Object.create(null) as Record<string, string>;
+  if (!header) return map;
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     const rawVal = part.slice(idx + 1).trim();
     try {
       map[key] = decodeURIComponent(rawVal);
@@ -349,7 +350,7 @@ function verifyCookieOriginAndCsrf(req: Request, session: AuthSessionRecord): bo
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
   const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  const hostHeader = String(req.headers.host || '').trim();
   if (originHeader) {
     try {
       const originHost = new URL(originHeader).host;
@@ -472,7 +473,7 @@ export function createHardenedAuthRouter() {
     next();
   });
 
-  router.get('/status', (req, res) => {
+  router.get('/status', rateLimit('status', 60), (req, res) => {
     const user = req.user!;
     const record = getAuthUser(user.uid);
     const { token } = extractSessionCredential(req);
@@ -984,11 +985,11 @@ export function createHardenedAuthRouter() {
     });
   });
 
-  router.get('/owner/recoveries', requireHardenedSession, requireOwner, (_req, res) => {
+  router.get('/owner/recoveries', requireHardenedSession, requireOwner, rateLimit('owner-rec-list', 60), (_req, res) => {
     res.json({ holds: listLostFactorHolds() });
   });
 
-  router.post('/owner/recoveries/:holdId/approve', requireHardenedSession, requireOwner, (req, res) => {
+  router.post('/owner/recoveries/:holdId/approve', requireHardenedSession, requireOwner, rateLimit('owner-rec-approve', 20), (req, res) => {
     const holdId = String(req.params.holdId || '').trim();
     const hold = getLostFactorHold(holdId);
     if (!hold || hold.kind !== 'lost_all_factors') {
@@ -1235,7 +1236,7 @@ export function createHardenedAuthRouter() {
   );
 
   // ── Logout / Revoke Sessions ──
-  router.post('/logout', (req, res) => {
+  router.post('/logout', rateLimit('logout', 30), (req, res) => {
     const { token, fromCookie } = extractSessionCredential(req);
     if (fromCookie) {
       const session = verifySessionToken(token, req.user!.uid);
@@ -1252,7 +1253,7 @@ export function createHardenedAuthRouter() {
     res.json({ ok: true });
   });
 
-  router.post('/logout-all', (req, res) => {
+  router.post('/logout-all', rateLimit('logout-all', 20), (req, res) => {
     const { token, fromCookie } = extractSessionCredential(req);
     if (fromCookie) {
       const session = verifySessionToken(token, req.user!.uid);
@@ -1270,7 +1271,7 @@ export function createHardenedAuthRouter() {
   });
 
   // ── WebAuthn Passkeys ──
-  router.get('/webauthn/credentials', (req, res) => {
+  router.get('/webauthn/credentials', rateLimit('wa-list', 60), (req, res) => {
     const list = getPasskeys(req.user!.uid).map((p) => ({
       credentialId: p.credentialId,
       label: p.label,
@@ -1381,7 +1382,7 @@ export function createHardenedAuthRouter() {
   });
 
   // Example owner-only health endpoint protected by all 3 middlewares
-  router.get('/owner/overview', requireHardenedSession, requireOwner, (req, res) => {
+  router.get('/owner/overview', requireHardenedSession, requireOwner, rateLimit('owner-overview', 60), (req, res) => {
     res.json({
       ok: true,
       ownerEmail: req.user!.email,

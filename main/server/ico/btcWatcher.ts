@@ -124,22 +124,24 @@ export type OnChainBtcVerifier = (params: {
   minConfirmations?: number;
 }) => Promise<OnChainBtcTxCheckResult>;
 
+const ALLOWED_BTC_EXPLORER_BASE_URLS = new Map<string, string>([
+  ['https://mempool.space/api', 'https://mempool.space/api'],
+  ['https://mempool.space/testnet/api', 'https://mempool.space/testnet/api'],
+  ['https://blockstream.info/api', 'https://blockstream.info/api'],
+  ['https://blockstream.info/testnet/api', 'https://blockstream.info/testnet/api'],
+]);
+
 export function resolveBtcExplorerBaseUrl(): string {
   const defaultUrl =
     process.env.ICO_NETWORK_MODE === 'testnet'
       ? 'https://mempool.space/testnet/api'
       : 'https://mempool.space/api';
-  const configured = process.env.BTC_EXPLORER_API_URL?.trim() || defaultUrl;
-  const parsed = new URL(configured);
-  if (
-    parsed.protocol !== 'https:' ||
-    parsed.username ||
-    parsed.password ||
-    !ALLOWED_BTC_EXPLORER_HOSTS.has(parsed.hostname)
-  ) {
+  const configured = (process.env.BTC_EXPLORER_API_URL?.trim() || defaultUrl).replace(/\/$/, '');
+  const canonical = ALLOWED_BTC_EXPLORER_BASE_URLS.get(configured);
+  if (!canonical) {
     throw new Error('BTC_EXPLORER_API_URL must be an HTTPS URL on an allowlisted explorer host (mempool.space or blockstream.info).');
   }
-  return parsed.toString().replace(/\/$/, '');
+  return canonical;
 }
 
 /**
@@ -153,21 +155,26 @@ export async function verifyBtcTransactionOnChain(params: {
 }): Promise<OnChainBtcTxCheckResult> {
   const txid = params.txid.trim().toLowerCase();
   const minConf = params.minConfirmations ?? MIN_BTC_CONFIRMATIONS;
-  if (!isValidBtcTxid(txid)) {
+  if (!/^[0-9a-f]{64}$/.test(txid) || !isValidBtcTxid(txid)) {
     throw new Error('Invalid Bitcoin transaction ID (expected 64 hex characters).');
   }
   if (!isValidBtcBech32Address(params.expectedAddress)) {
     throw new Error('Invalid expected Bitcoin deposit address.');
   }
   const baseUrl = resolveBtcExplorerBaseUrl();
+  const txUrl = new URL(`${baseUrl}/tx/${encodeURIComponent(txid)}`);
+  const tipUrl = new URL(`${baseUrl}/blocks/tip/height`);
+  if (!ALLOWED_BTC_EXPLORER_HOSTS.has(txUrl.hostname) || txUrl.protocol !== 'https:') {
+    throw new Error('Bitcoin explorer URL host is not allowlisted.');
+  }
 
   const [txRes, tipRes] = await Promise.all([
-    fetch(`${baseUrl}/tx/${txid}`, {
+    fetch(txUrl.toString(), {
       headers: { accept: 'application/json' },
       redirect: 'error',
       signal: AbortSignal.timeout(8000),
     }),
-    fetch(`${baseUrl}/blocks/tip/height`, {
+    fetch(tipUrl.toString(), {
       headers: { accept: 'text/plain' },
       redirect: 'error',
       signal: AbortSignal.timeout(8000),

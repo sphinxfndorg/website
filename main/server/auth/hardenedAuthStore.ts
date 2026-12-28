@@ -334,7 +334,8 @@ export async function generateRecoveryCodes(count = 10): Promise<{ plaintext: st
       let chunk = '';
       const bytes = crypto.randomBytes(4);
       for (let b = 0; b < 4; b++) {
-        chunk += RECOVERY_ALPHABET[bytes[b] % RECOVERY_ALPHABET.length];
+        // RECOVERY_ALPHABET has length 32 (256 % 32 === 0): bitmask & 31 has zero modulo bias.
+        chunk += RECOVERY_ALPHABET[bytes[b] & 31];
       }
       groups.push(chunk);
     }
