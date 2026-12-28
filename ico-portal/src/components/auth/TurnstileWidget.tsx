@@ -45,14 +45,12 @@ function loadTurnstile(): Promise<void> {
 export function TurnstileWidget() {
   const root = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
-  const [siteKey, setSiteKey] = useState('');
-  const stagingHost = window.location.hostname.toLowerCase().includes('staging');
+  const [siteKey, setSiteKey] = useState(
+    () => window.location.hostname.toLowerCase().includes('staging') ? '' : (import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() || '')
+  );
 
   useEffect(() => {
-    if (!stagingHost) {
-      setSiteKey(import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() || '');
-      return;
-    }
+    if (siteKey) return;
     let active = true;
     void fetch('/api/firebase-config', { headers: { 'X-Portal-Request': '1' } })
       .then((response) => response.ok ? response.json() : null)
@@ -61,7 +59,7 @@ export function TurnstileWidget() {
       })
       .catch(() => { if (active) setSiteKey(''); });
     return () => { active = false; };
-  }, [stagingHost]);
+  }, [siteKey]);
 
   useEffect(() => {
     setPortalTurnstileToken('');
