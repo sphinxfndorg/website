@@ -279,20 +279,20 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 export const SESSION_COOKIE_NAME = 'sphinx_auth_session';
 export const CSRF_COOKIE_NAME = 'sphinx_auth_csrf';
 
-function parseCookies(req: Request): Record<string, string> {
+function parseCookies(req: Request): Map<string, string> {
   const header = req.headers.cookie;
-  const map = Object.create(null) as Record<string, string>;
+  const map = new Map<string, string>();
   if (!header) return map;
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
-    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    if (!key) continue;
     const rawVal = part.slice(idx + 1).trim();
     try {
-      map[key] = decodeURIComponent(rawVal);
+      map.set(key, decodeURIComponent(rawVal));
     } catch {
-      map[key] = rawVal;
+      map.set(key, rawVal);
     }
   }
   return map;
@@ -339,8 +339,9 @@ function clearSessionCookies(req: Request, res: Response): void {
 
 function extractSessionCredential(req: Request): { token: string; fromCookie: boolean } {
   const cookies = parseCookies(req);
-  if (cookies[SESSION_COOKIE_NAME]) {
-    return { token: cookies[SESSION_COOKIE_NAME], fromCookie: true };
+  const sessionCookie = cookies.get(SESSION_COOKIE_NAME);
+  if (sessionCookie) {
+    return { token: sessionCookie, fromCookie: true };
   }
   const headerToken = String(req.headers['x-sphinx-auth-session'] || '').trim();
   return { token: headerToken, fromCookie: false };
@@ -365,7 +366,7 @@ function verifyCookieOriginAndCsrf(req: Request, session: AuthSessionRecord): bo
     return false;
   }
   const cookies = parseCookies(req);
-  const csrfCookie = cookies[CSRF_COOKIE_NAME] || '';
+  const csrfCookie = cookies.get(CSRF_COOKIE_NAME) || '';
   const csrfHeader = String(req.headers['x-csrf-token'] || '').trim();
   if (!csrfCookie || !csrfHeader || !safeEqualString(csrfCookie, csrfHeader)) {
     return false;
