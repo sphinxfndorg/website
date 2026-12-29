@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { ipKeyGenerator, rateLimit as expressRateLimit } from 'express-rate-limit';
 import {
   requireAuth,
   requireHardenedSession,
@@ -110,15 +111,14 @@ function cleanText(value: unknown, maxLen: number): string {
 }
 
 function rateLimitIco(action: string, maxPerMin: number) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const uid = req.user?.uid || 'anon';
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(`ico:${action}:${uid}:${ip}`, maxPerMin, 60_000)) {
-      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
-      return;
-    }
-    next();
-  };
+  return expressRateLimit({
+    windowMs: 60_000,
+    limit: maxPerMin,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `ico:${action}:${req.user?.uid || 'anon'}:${ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown')}`,
+    message: { error: 'Too many requests. Please wait a moment and try again.' },
+  });
 }
 
 function mapOrderForInvestor(order: IcoOrder) {
@@ -390,6 +390,15 @@ export function handlePublicTreasuryRequest(req: Request, res: Response): void {
 
 export function createIcoRouter() {
   const router = express.Router();
+
+  router.use(expressRateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `ico:global:${req.user?.uid || 'anon'}:${ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown')}`,
+    message: { error: 'Too many requests. Please wait a moment and try again.' },
+  }));
 
   // Reject non-object JSON bodies on mutation requests
   router.use((req, res, next) => {
