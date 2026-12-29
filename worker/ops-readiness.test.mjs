@@ -490,18 +490,23 @@ test('staging Firebase client and Worker configs are separate from production', 
   assert.equal(prodConfigJson.projectId, productionProjectId);
   assert.equal(prodConfigJson.portalAuthEnabled, true);
 
-  env.APP_ENV = 'staging';
-  env.PORTAL_AUTH_ENABLED = 'false';
-  env.FIREBASE_PROJECT_ID = stagingProjectId;
-  env.FIREBASE_WEB_API_KEY = workerConfig.env.staging.vars.FIREBASE_WEB_API_KEY;
-  env.FIREBASE_AUTH_DOMAIN = workerConfig.env.staging.vars.FIREBASE_AUTH_DOMAIN;
-  env.FIREBASE_APP_ID = workerConfig.env.staging.vars.FIREBASE_APP_ID;
-  env.FIREBASE_STORAGE_BUCKET = workerConfig.env.staging.vars.FIREBASE_STORAGE_BUCKET;
-  env.FIREBASE_MESSAGING_SENDER_ID = workerConfig.env.staging.vars.FIREBASE_MESSAGING_SENDER_ID;
-  env.TURNSTILE_SITE_KEY = workerConfig.env.staging.vars.TURNSTILE_SITE_KEY;
+  assert.ok(workerConfig.env.staging.vars.FIREBASE_WEB_API_KEY);
+  assert.notEqual(workerConfig.env.staging.vars.FIREBASE_WEB_API_KEY, workerConfig.vars.FIREBASE_WEB_API_KEY);
+  const stagingEnv = {
+    ...env,
+    APP_ENV: 'staging',
+    PORTAL_AUTH_ENABLED: 'false',
+    FIREBASE_PROJECT_ID: stagingProjectId,
+    FIREBASE_WEB_API_KEY: 'test-staging-firebase-key',
+    FIREBASE_AUTH_DOMAIN: workerConfig.env.staging.vars.FIREBASE_AUTH_DOMAIN,
+    FIREBASE_APP_ID: workerConfig.env.staging.vars.FIREBASE_APP_ID,
+    FIREBASE_STORAGE_BUCKET: workerConfig.env.staging.vars.FIREBASE_STORAGE_BUCKET,
+    FIREBASE_MESSAGING_SENDER_ID: workerConfig.env.staging.vars.FIREBASE_MESSAGING_SENDER_ID,
+    TURNSTILE_SITE_KEY: workerConfig.env.staging.vars.TURNSTILE_SITE_KEY,
+  };
   const publicConfig = await worker.fetch(req('/api/firebase-config', {
     host: 'https://investor-staging.sphinxfnd.org',
-  }), env);
+  }), stagingEnv);
   assert.equal(publicConfig.status, 200);
   const publicConfigJson = await publicConfig.json();
   assert.equal(publicConfigJson.projectId, stagingProjectId);
