@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { rateLimit as expressRateLimit } from 'express-rate-limit';
 import { createHardenedAuthRouter } from './server/auth/hardenedAuthRoutes.js';
 import { createIcoRouter, handlePublicTreasuryRequest } from './server/ico/icoRoutes.js';
 
@@ -50,7 +51,17 @@ async function startServer() {
   }
 
   // Public real-time treasury balance & stage sales summary (no PII)
-  app.get('/api/public/treasury', handlePublicTreasuryRequest);
+  app.get(
+    '/api/public/treasury',
+    expressRateLimit({
+      windowMs: 60_000,
+      limit: 60,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: { error: 'Too many requests. Please wait a moment and try again.' },
+    }),
+    handlePublicTreasuryRequest
+  );
 
   // Simple health check
   app.get('/api/health', (_req, res) => {
@@ -103,23 +114,13 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, '../dist');
-    const spaHits = new Map<string, { count: number; resetAt: number }>();
-    const spaRateLimit = (req: Request, res: Response, next: NextFunction) => {
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const now = Date.now();
-      const entry = spaHits.get(ip);
-      if (!entry || entry.resetAt <= now) {
-        spaHits.set(ip, { count: 1, resetAt: now + 60_000 });
-        next();
-        return;
-      }
-      entry.count += 1;
-      if (entry.count > 300) {
-        res.status(429).send('Too many requests.');
-        return;
-      }
-      next();
-    };
+    const spaRateLimit = expressRateLimit({
+      windowMs: 60_000,
+      limit: 300,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: 'Too many requests.',
+    });
     app.use(express.static(distDir));
     app.use(spaRateLimit, (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { ipKeyGenerator, rateLimit as expressRateLimit } from 'express-rate-limit';
 import QRCode from 'qrcode';
 import {
   generatePassphrase,
@@ -13,7 +14,6 @@ import {
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from './totp.js';
 import { safeEqualString } from '../crypto/hashes.js';
 import {
-  checkRateLimit,
   clearLockout,
   consumeChallengeOnce,
   consumeUnusedRecoveryCode,
@@ -120,15 +120,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function rateLimit(action: string, maxPerMin: number) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const uid = req.user?.uid || 'anon';
-    const key = `${action}:${uid}:${clientIp(req)}`;
-    if (!checkRateLimit(key, maxPerMin, 60_000)) {
-      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
-      return;
-    }
-    next();
-  };
+  return expressRateLimit({
+    windowMs: 60_000,
+    limit: maxPerMin,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `${action}:${req.user?.uid || 'anon'}:${ipKeyGenerator(clientIp(req))}`,
+    message: { error: 'Too many requests. Please wait a moment and try again.' },
+  });
 }
 
 async function fetchFirebaseJwks(forceRefresh = false) {
@@ -458,13 +457,14 @@ export function requireTreasuryApprover(req: Request, res: Response, next: NextF
 export function createHardenedAuthRouter() {
   const router = express.Router();
   // Pre-auth IP rate limit prevents unauthenticated JWT/JWKS flooding.
-  router.use((req, res, next) => {
-    if (!checkRateLimit(`preauth:${clientIp(req)}`, 120, 60_000)) {
-      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
-      return;
-    }
-    next();
-  });
+  router.use(expressRateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `preauth:${ipKeyGenerator(clientIp(req))}`,
+    message: { error: 'Too many requests. Please wait a moment and try again.' },
+  }));
   router.use(requireAuth);
   router.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.body !== undefined && !isPlainObject(req.body)) {
