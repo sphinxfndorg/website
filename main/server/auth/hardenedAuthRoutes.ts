@@ -491,13 +491,7 @@ export function createHardenedAuthRouter() {
     const user = req.user!;
     const record = getAuthUser(user.uid);
     const { token } = extractSessionCredential(req);
-    const rawSession = token ? verifySessionToken(token, user.uid) : null;
-    const session =
-      rawSession &&
-      safeEqualString(rawSession.email, user.email) &&
-      rawSession.isOwner === user.isOwner
-        ? rawSession
-        : null;
+    const session = verifySessionToken(token, user.uid, user.email, user.isOwner);
     const passkeys = getPasskeys(user.uid);
     const ttlMinutes = user.isOwner ? OWNER_SESSION_TTL_MINUTES : USER_SESSION_TTL_MINUTES;
 

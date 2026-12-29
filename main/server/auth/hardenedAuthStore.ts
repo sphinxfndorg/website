@@ -514,7 +514,12 @@ export function verifyCsrfToken(session: AuthSessionRecord, provided: string): b
   return safeEqualString(computed, session.csrfHash);
 }
 
-export function verifySessionToken(token: string, expectedUid: string): AuthSessionRecord | null {
+export function verifySessionToken(
+  token: string,
+  expectedUid: string,
+  expectedEmail?: string,
+  expectedIsOwner?: boolean
+): AuthSessionRecord | null {
   ensureAuthStoreLoaded();
   if (!token || token.length < 16) return null;
   const tokenHash = sessionDocId(token);
@@ -526,6 +531,12 @@ export function verifySessionToken(token: string, expectedUid: string): AuthSess
     return null;
   }
   if (!safeEqualString(session.tokenHash, tokenHash) || session.uid !== expectedUid) {
+    return null;
+  }
+  if (expectedEmail !== undefined && !safeEqualString(session.email, expectedEmail)) {
+    return null;
+  }
+  if (expectedIsOwner !== undefined && session.isOwner !== expectedIsOwner) {
     return null;
   }
   return session;

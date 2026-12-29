@@ -10,12 +10,47 @@ const portalOrigin = new URL(process.env.INTEGRITY_PORTAL_ORIGIN || 'https://inv
 if (origin.protocol !== 'https:') throw new Error('INTEGRITY_ORIGIN must use HTTPS.');
 if (portalOrigin.protocol !== 'https:') throw new Error('INTEGRITY_PORTAL_ORIGIN must use HTTPS.');
 
+const APPROVED_SITEMAP_PATHS = [
+  '/',
+  '/protocol',
+  '/technology',
+  '/spif',
+  '/ecosystem',
+  '/network',
+  '/explorer',
+  '/spx',
+  '/roadmap',
+  '/foundation',
+  '/resources',
+  '/downloads',
+  '/blog',
+  '/blog/post-quantum-signature-architecture-sphincs-and-spxhash',
+  '/blog/spx-ico-plan-genesis-supply-and-vesting-architecture',
+  '/blog/spif-universal-sovereign-identity-address-specification',
+  '/blog/pbft-finality-and-non-rsa-vdf-leader-randomness',
+  '/blog/hybrid-kyber768-x25519-key-encapsulation-for-messaging',
+  '/blog/wallet-and-vault-desktop-security-architecture',
+  '/developers',
+  '/security',
+  '/community',
+  '/legal/privacy',
+  '/legal/cookies',
+  '/legal/terms',
+];
+const approvedSitemapSet = new Set(APPROVED_SITEMAP_PATHS);
 const approvedSiteMap = await readFile(path.join(dist, 'sitemap.xml'), 'utf8');
 const approvedBlog = JSON.parse(await readFile(path.join(root, 'content/approved-blog.json'), 'utf8'));
 const approvedRobots = await readFile(path.join(dist, 'robots.txt'), 'utf8');
 const expectedUrls = [...approvedSiteMap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1]));
 if (expectedUrls.length === 0 || expectedUrls.some((url) => url.origin !== origin.origin)) {
   throw new Error('Approved sitemap is empty or contains a URL outside INTEGRITY_ORIGIN.');
+}
+const sitemapPathSet = new Set(expectedUrls.map((url) => url.pathname));
+if (
+  sitemapPathSet.size !== approvedSitemapSet.size ||
+  [...sitemapPathSet].some((pathname) => !approvedSitemapSet.has(pathname))
+) {
+  throw new Error('dist/sitemap.xml paths do not match APPROVED_SITEMAP_PATHS.');
 }
 
 const knownStatic = new Set(['/sitemap.xml', '/robots.txt']);
@@ -67,7 +102,8 @@ for (const url of [new URL('/sitemap.xml', origin), new URL('/robots.txt', origi
   }
 }
 
-for (const url of expectedUrls) {
+for (const pathname of APPROVED_SITEMAP_PATHS) {
+  const url = new URL(pathname, origin);
   try {
     const contentType = await compare(url, await localPathFor(url));
     if (!contentType.toLowerCase().includes('text/html')) errors.push(`Sitemap URL is not HTML: ${url} (${contentType})`);
