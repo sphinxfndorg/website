@@ -321,8 +321,8 @@ export function webauthnUserHandle(uid: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-export function passphraseFingerprint(phrase: string): string {
-  return shake256Hex(`sphinx-phrase-fp:${phrase}`, 6).toUpperCase();
+export function passphraseFingerprintFromHash(argon2Hash: string): string {
+  return shake256Hex(`sphinx-phrase-fp-v2:${argon2Hash}`, 6).toUpperCase();
 }
 
 export async function generateRecoveryCodes(count = 10): Promise<{ plaintext: string[]; records: RecoveryCodeRecord[] }> {

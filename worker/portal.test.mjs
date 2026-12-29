@@ -196,9 +196,11 @@ async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip 
     const session = await db.raw.prepare('SELECT subject FROM admin_mfa_sessions WHERE token_hash=?').get(await sha256(rawSession));
     if (session) {
       const grant = `test-owner-action-${crypto.randomUUID()}`;
-      const actionBodyHash = createHash('sha256').update(bodyText || '').digest('base64url');
+      const bodyDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bodyText || ''));
+      const actionBodyHash = Buffer.from(bodyDigest).toString('base64url');
+      const grantDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(grant));
       db.raw.prepare('INSERT INTO owner_action_grants(token_hash,user_id,action_method,action_path,action_body_hash,expires_at_ms,used_at_ms,created_at_ms) VALUES(?,?,?,?,?,?,NULL,?)')
-        .run(createHash('sha256').update(grant).digest('base64url'), session.subject, method.toUpperCase(), new URL(path, `https://${host}`).pathname, actionBodyHash, Date.now() + 60_000, Date.now());
+        .run(Buffer.from(grantDigest).toString('base64url'), session.subject, method.toUpperCase(), new URL(path, `https://${host}`).pathname, actionBodyHash, Date.now() + 60_000, Date.now());
       headers.set('X-Owner-Action-Grant', grant);
     }
   }
