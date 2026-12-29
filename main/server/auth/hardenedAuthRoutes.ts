@@ -28,7 +28,7 @@ import {
   listLostFactorHolds,
   listSecurityNotifications,
   OWNER_SESSION_TTL_MINUTES,
-  passphraseFingerprint,
+  passphraseFingerprintFromHash,
   recordFailedAttempt,
   recordSecurityNotification,
   removePasskey,
@@ -350,18 +350,31 @@ function verifyCookieOriginAndCsrf(req: Request, session: AuthSessionRecord): bo
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
   const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-  const hostHeader = String(req.headers.host || '').trim();
-  if (originHeader) {
-    try {
-      const originHost = new URL(originHeader).host;
-      const allowedAppOrigin = process.env.APP_URL ? new URL(process.env.APP_URL).host : '';
-      if (originHost !== hostHeader && (!allowedAppOrigin || originHost !== allowedAppOrigin)) {
-        return false;
-      }
-    } catch {
+  if (!originHeader) {
+    return false;
+  }
+  try {
+    const parsedOrigin = new URL(originHeader);
+    if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
       return false;
     }
-  } else {
+    const allowedOrigins = new Set<string>();
+    if (process.env.APP_URL) {
+      allowedOrigins.add(new URL(process.env.APP_URL).origin);
+    }
+    if (process.env.ALLOWED_ORIGIN) {
+      for (const raw of process.env.ALLOWED_ORIGIN.split(',')) {
+        const trimmed = raw.trim();
+        if (trimmed) allowedOrigins.add(new URL(trimmed).origin);
+      }
+    }
+    if (allowedOrigins.size > 0) {
+      if (!allowedOrigins.has(parsedOrigin.origin)) return false;
+    } else {
+      const hostHeader = String(req.headers.host || '').trim();
+      if (!hostHeader || parsedOrigin.host !== hostHeader) return false;
+    }
+  } catch {
     return false;
   }
   const cookies = parseCookies(req);
@@ -522,14 +535,15 @@ export function createHardenedAuthRouter() {
     }
     const phrase = generatePassphrase(wordlist);
     const normalized = normalizePassphrase(phrase);
+    const passphraseHash = await hashPassphrase(normalized);
     const challenge = createChallenge(
       user.uid,
       'reg',
       {
         stage: 'passphrase',
         wordlist,
-        passphraseHash: await hashPassphrase(normalized),
-        passphraseFingerprint: passphraseFingerprint(normalized),
+        passphraseHash,
+        passphraseFingerprint: passphraseFingerprintFromHash(passphraseHash),
       },
       REG_CHALLENGE_TTL_MS
     );
@@ -816,14 +830,15 @@ export function createHardenedAuthRouter() {
       const wordlist: Sips0003Wordlist = requestedWordlist || record.wordlist;
       const newPhrase = generatePassphrase(wordlist);
       const normalized = normalizePassphrase(newPhrase);
+      const pendingPassphraseHash = await hashPassphrase(normalized);
       const hold = createLostFactorHold({
         uid: user.uid,
         email: user.email,
         kind: 'passphrase_reset',
         reason: 'User initiated passphrase recovery with TOTP + recovery code.',
         wordlist,
-        pendingPassphraseHash: await hashPassphrase(normalized),
-        pendingPassphraseFingerprint: passphraseFingerprint(normalized),
+        pendingPassphraseHash,
+        pendingPassphraseFingerprint: passphraseFingerprintFromHash(pendingPassphraseHash),
       });
       res.status(202).json({
         challengeId: hold.id,
@@ -1088,12 +1103,13 @@ export function createHardenedAuthRouter() {
 
         const phrase = generatePassphrase(record.wordlist);
         const normalized = normalizePassphrase(phrase);
+        const passphraseHash = await hashPassphrase(normalized);
         const challenge = createChallenge(
           user.uid,
           'rotp',
           {
-            passphraseHash: await hashPassphrase(normalized),
-            passphraseFingerprint: passphraseFingerprint(normalized),
+            passphraseHash,
+            passphraseFingerprint: passphraseFingerprintFromHash(passphraseHash),
           },
           REG_CHALLENGE_TTL_MS
         );
