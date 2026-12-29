@@ -82,7 +82,7 @@ No treasury addresses or xpubs exist yet. When ready, watch-only extended public
 
 ## Worker D1 Tables
 
-`users`, `sessions`, `login_attempts`, `admin_bootstrap_guard`, `admin_mfa_credentials`, `admin_mfa_recovery_codes`, `investor_auth_credentials`, `investor_auth_flows`, `investor_recovery_codes`, `investors`, `spif_link_challenges`, `sale_stages`, `investments`, `portal_config`, `audit_events`, `support_tickets`, `notifications`, `blog_posts`, `blog_admins`, `blog_audit_events`, `ico_derivation_counters`, `ico_used_deposit_addresses`, `ico_orders`, `ico_credited_outputs`, `treasury_proposals`, `recovery_holds`, `webauthn_credentials`, `webauthn_challenges`, `alert_outbox`, `ops_error_events`.
+`users`, `sessions`, `login_attempts`, `token_links`, `admin_bootstrap_guard`, `admin_mfa_setup_tokens`, `admin_mfa_enrollments`, `admin_mfa_challenges`, `admin_mfa_credentials`, `admin_mfa_sessions`, `admin_mfa_recovery_codes`, `admin_mfa_rate_limits`, `investor_auth_credentials`, `investor_auth_flows`, `investor_recovery_codes`, `owner_auth_flows`, `owner_passkey_challenges`, `owner_action_grants`, `owner_factor_recovery`, `investors`, `spif_link_challenges`, `sale_stages`, `investments`, `portal_config`, `audit_events`, `support_tickets`, `notifications`, `blog_posts`, `blog_admins`, `blog_audit_events`, `ico_derivation_counters`, `ico_used_deposit_addresses`, `ico_orders`, `ico_credited_outputs`, `treasury_proposals`, `recovery_holds`, `webauthn_credentials`, `webauthn_challenges`, `alert_outbox`, `ops_error_events`.
 
 ## Ops, Monitoring & Kill Switch Endpoints
 
@@ -92,12 +92,12 @@ No treasury addresses or xpubs exist yet. When ready, watch-only extended public
 - `POST /api/admin/ops/alerts/drain` — manually retries due `alert_outbox` items (also run every 5 minutes via Worker `scheduled()` cron).
 - **Email alerts:** Uses **Resend** (`RESEND_API_KEY` Worker secret, `ALERT_FROM_EMAIL`, `ALERT_ADMIN_EMAILS`), plus optional signed webhook (`ALERT_WEBHOOK_URL`, `ALERT_WEBHOOK_SECRET`).
 
-## Tests Run in This Session
+## Verification Commands
 
 ```sh
-node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs   # 61/61 PASS
-bun audit                                                            # 0 critical, 0 high, 3 moderate (dev-only)
-npm --prefix main run test:firestore-rules                             # Not run (Java not installed)
+node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs   # 68/68 PASS (+1 staging stress test verified)
+npm run lint && npm run build                                        # PASS
+npm --prefix main run test:firestore-rules                           # PASS (owner-verified locally)
 ```
 
 See [`../README.md`](../README.md) for the full Go/No-Go table and [`../RELEASE_RUNBOOK.md`](../RELEASE_RUNBOOK.md) for backup, rollback, and route-audit matrices.

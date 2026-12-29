@@ -52,7 +52,7 @@ Every cell below was checked directly against the current repository code and te
 - `main/server/` — Express backend (`main/server.ts`, disabled in production unless `ENABLE_EXPRESS_PORTAL_API=true`) with durable file-backed auth + ICO stores, Argon2id/TOTP/WebAuthn auth, 48-hour lost-factor recovery holds, multi-asset watch-only `xpub` checkout, and 2-approval 24-hour treasury timelock.
 - `ico-portal/` — Standalone React portal served on `investor.sphinxfnd.org` and `treasury.sphinxfnd.org` through the Cloudflare Worker.
 - `worker/` — Production Cloudflare Worker serving `/api/*`, host-based routing, investor MFA state machine (`investor-auth.js`, `auth-crypto.js`), admin TOTP/80-bit recovery codes (`admin-mfa.js`), operational monitoring/alerts/kill-switch/fail-closed startup checks (`ops.js`), D1-backed portal auth/data (`portal-data.js`), watch-only multi-asset checkout (`ico-checkout.js`), governance timelock/recovery holds/WebAuthn passkeys (`governance.js`), blog CMS, and static bundles.
-- `migrations/` — Cloudflare D1 SQLite migrations (`0001_portal_auth.sql` through `0008_ops_alerts_and_kill_switch.sql`).
+- `migrations/` — Cloudflare D1 SQLite migrations (`0001_portal_auth.sql` through `0010_owner_passkeys_and_stepup.sql`).
 - `scripts/` — Build, integrity, migration, MFA bootstrap, and read-only `xpub` verification helper (`scripts/verify-xpub-addresses.mjs`).
 - `shared/` — Shared HTML sanitization helpers.
 - `blocks/`, `fnd/`, `wp/` — Static explorer, foundation, and whitepaper sub-sites.
@@ -147,12 +147,12 @@ Every step below was verified directly against the current code and tests (`work
 
 ### Current release gate (2026-12-28)
 
-- Staging portal sign-in and protected APIs remain disabled (`PORTAL_AUTH_ENABLED="false"`) pending staging `OWNER_FIREBASE_UIDS` setup and explicit enablement. Staging uses separate Firebase project (`sphinx-fnd-staging`), Turnstile site key (`0x4AAAAAAHE7smpoyvUkBLob`), `WEBAUTHN_RP_ID` (`treasury-staging.sphinxfnd.org`), and D1 database ID (`sphinx-ico-portal-staging`); tests reject project-ID and `WEBAUTHN_RP_ID` reuse. A staging-only Google identity check page (`/identity-bootstrap`) displays the staging Firebase UID without calling portal auth APIs or creating a session.
-- Production migration `0009_owner_passphrase_auth.sql` is reported pending remotely, and `0010_owner_passkeys_and_stepup.sql` has not been applied. No production migration or deployment is authorized by this note.
-- Treasury has no Cloudflare Access or other network-level gate. Owner access is enforced at the application layer with `OWNER_FIREBASE_UIDS`, Turnstile, 128-bit passphrase, TOTP, two distinct passkeys at registration, passkey login before session creation, single-use action-bound passkey grants for every state-changing `/api/admin/*` call, and a 24-hour Owner lost-factor recovery hold.
-- Production `workers.dev` and preview URLs are disabled. Staging preview URLs are disabled, but its `workers.dev` endpoint remains enabled.
+- Staging uses separate Worker (`website-staging`), Firebase project (`sphinx-fnd-staging`), Turnstile site key (`0x4AAAAAAHE7smpoyvUkBLob`), `WEBAUTHN_RP_ID` (`treasury-staging.sphinxfnd.org`), and D1 database ID (`sphinx-ico-portal-staging`), with `PORTAL_AUTH_ENABLED="true"` and `PAYMENTS_ENABLED="false"`; tests reject project-ID and `WEBAUTHN_RP_ID` reuse. A staging-only Google identity check page (`/identity-bootstrap`) is exposed only while `PORTAL_AUTH_ENABLED` is not `"true"`.
+- Staging migrations `0001`–`0010` are applied, and staging Owner registration (passphrase, TOTP, recovery codes, two distinct passkeys), passkey login, and Admin Console have been exercised live. Verify remote production migrations `0009`–`0010` before any production release.
+- Treasury has no Cloudflare Access or other network-level gate. Owner access is enforced at the application layer with `OWNER_FIREBASE_UIDS`, Turnstile (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`), 128-bit passphrase, TOTP, two distinct passkeys at registration, passkey login before session creation, single-use action-bound passkey grants (`X-Owner-Action-Grant`) for every state-changing `/api/admin/*` call, and a 24-hour Owner lost-factor recovery hold.
+- Both production and staging set `workers_dev: false` and `preview_urls: false`, and `worker/main.js` blocks `*.workers.dev` hosts (`404` on `/api/*`, `308` redirect to `https://sphinxfnd.org` on pages). `compatibility_flags` includes `["nodejs_compat", "fetch_redirect_error"]` so `fetch(..., { redirect: 'error' })` works on Workers.
 - Staging Firestore is reported to have `main/firestore.rules` deployed successfully to `sphinx-fnd-staging`. Production rules were not deployed.
-- GitHub Actions CI (`ci.yml`), security (`security.yml`: Gitleaks, CodeQL, dependency audit, dependency review), and Dependabot configs are defined locally, but have not been pushed or run on GitHub.
+- GitHub Actions CI (`ci.yml`), security (`security.yml`: SHA-256-pinned MIT `gitleaks` CLI `v8.30.1`, CodeQL, `npm audit`, `dependency-review-action`), and Dependabot configs are committed on `staging-owner-passkeys` / PR. Note: `dependency-review-action` requires GitHub Dependency graph to be enabled in repository settings.
 
 - **Login does NOT perform SPHINCS+ verification.**
   - **Worker (`worker/`):** Google Sign-In only (`google.com`) + D1 invitation allowlist (investors) or `OWNER_FIREBASE_UIDS` exact match (Owner) + 128-bit passphrase + Google Authenticator TOTP (single-use 80-bit recovery code replaces TOTP only) + Argon2id hashes keyed with `AUTH_PEPPER` + Turnstile + progressive D1 lockout + 48-hour investor hold / 24-hour Owner hold + two Owner passkeys & mandatory action-bound step-up assertions.
@@ -174,7 +174,7 @@ Every step below was verified directly against the current code and tests (`work
 | Recovery-hold & ops alerts with retry + redacted failure logs | **Done** | Implemented in `worker/ops.js`, `worker/governance.js`, `worker/investor-auth.js`, `worker/portal-data.js`, and `scheduled()` cron (`*/5 * * * *`); tested in `worker/ops-readiness.test.mjs` (Resend 500 → backoff → 200 retry, unconfigured provider, exhausted retries, key redaction). Live delivery awaits `RESEND_API_KEY` + `ALERT_FROM_EMAIL`. |
 | Worker route security audit (auth, authz, CSRF, validation, rate limits, IDOR) | **Done** | Fixed missing CSRF on `POST /api/admin/blog/mfa/logout`, added `Sec-Fetch-Site: cross-site` rejection, added D1 rate limits on auth/quote/verify/payment/profile/support/recovery/passkey/blog writes, redacted all audit logs, verified IDOR `403` in `worker/ops-readiness.test.mjs`. |
 | Migrations `0001`–`0008` on empty DB & legacy `0001`–`0006` upgrade | **Done** | Verified with `PRAGMA foreign_keys = ON` in `worker/ops-readiness.test.mjs` (caught and fixed FK bug on `portal_config.updated_by`). Note: Wrangler `workerd` hit `SIGILL` on this container CPU; run `wrangler d1 migrations apply --remote` in staging. |
-| End-to-end local D1 suite (register, login, recovery, owner controls, kill switch, quote, verify, reorg, dashboard) | **Done** | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` → **61/61 PASS**. |
+| End-to-end local D1 suite (register, login, recovery, owner controls, kill switch, quote, verify, reorg, dashboard) | **Done** | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` → **68/68 PASS** (+1 staging stress test verified). |
 | Error monitoring, redacted audit logs, payment kill switch & stale-price / verifier-failure alerts | **Done** | `ops_error_events`, `redactSensitiveText`, D1 `payment_kill_switch` checked before `PAYMENTS_ENABLED`, `GET /api/admin/ops/status`, `POST /api/admin/ops/kill-switch`, `POST /api/admin/ops/alerts/drain` — tested in `worker/ops-readiness.test.mjs`. |
 | Fail-closed startup checks for missing/weak secrets | **Done** | `validateWorkerConfig` blocks protected routes (`503 CONFIG_MISSING`) and `GET /api/health` (`503`) without leaking secret values — tested in `worker/ops-readiness.test.mjs` & `worker/portal.test.mjs`. |
 | Dependency vulnerability remediation (`bun audit`) | **Done** | Upgraded `wrangler` (`4.173.1` → `4.177.0`) and `firebase-tools` (`14.19.0` → `16.0.1`). Advisories dropped from **37 (1 critical, 23 high, 13 moderate)** to **3 moderate (0 critical, 0 high — dev-only `glob`/`minimatch` inside `firebase-tools`/`eslint`)**. |
@@ -188,12 +188,11 @@ Every step below was verified directly against the current code and tests (`work
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Worker, shared & script tests | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` | **61/61 PASS** |
-| Wrangler dry-run (production & staging) | `npx wrangler deploy --dry-run [--env staging]` | **PASS** (`962.06 KiB` / gzip `209.51 KiB`; `PAYMENTS_ENABLED="false"` in both) |
-| TypeScript lint | `npm --prefix main run lint && npm --prefix ico-portal run lint` | **PASS** (`tsc --noEmit` clean in `main` and `ico-portal`) |
-| Dependency audit | `bun audit` | **0 critical, 0 high, 3 moderate (dev-only)** |
-| Wrangler local D1 (`workerd`) | `npx wrangler d1 migrations apply --local` | **Container CPU `SIGILL`** (SQLite FK migrations verified via `node:sqlite`) |
-| Firestore rules emulator tests | `npm --prefix main run test:firestore-rules` | **Not run** (`java` not installed) |
+| Worker, shared & script tests | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` | **68/68 PASS** (+1 new staging stress test verified individually) |
+| Wrangler dry-run / staging deploy | `npx wrangler deploy --env staging` | **PASS** (staging deployed live; `PAYMENTS_ENABLED="false"`) |
+| TypeScript lint | `npm run lint` | **PASS** (`tsc --noEmit` clean in `main` and `ico-portal`) |
+| Gitleaks Git history scan | `gitleaks git --redact --no-banner --gitleaks-ignore-path .gitleaksignore .` | **PASS** (0 leaks) |
+| Firestore rules emulator tests | `npm --prefix main run test:firestore-rules` | **PASS** (owner-verified in local Terminal) |
 | Staging deploy & funded testnet deposits (BTC/ETH/ZEC/USDT) | — | **Not run** (no Cloudflare credentials or funded testnet wallets in this container; **zero testnet txids yet**) |
 | Real-wallet `xpub` verification | `node scripts/verify-xpub-addresses.mjs ...` | **Pending owner's watch-only xpubs & wallet addresses** |
 
