@@ -61,12 +61,12 @@ export interface SpxState extends PortalSnapshot {
   verifyPayment: (investmentId: string, note: string) => Promise<ApiResult>;
   rejectPayment: (investmentId: string, reason: string, note?: string) => Promise<ApiResult>;
   updateSaleStage: (stageId: SaleStageId, updates: Partial<Pick<SaleStage, 'enabled' | 'tokenPrice' | 'minInvestmentUsdt' | 'maxInvestmentUsdt' | 'tokenAllocationCap' | 'startDate' | 'endDate' | 'status'>>) => Promise<ApiResult>;
-  adminUpdateInvestor: (investorId: string, updates: Partial<Pick<Investor, 'name' | 'walletAddress' | 'accountStatus' | 'investorType' | 'country'>>) => Promise<ApiResult>;
+  adminUpdateInvestor: (investorId: string, updates: Partial<Pick<Investor, 'name' | 'walletAddress' | 'accountStatus' | 'investorType' | 'country' | 'allowedStageId'>>) => Promise<ApiResult>;
   toggleSuspendInvestor: (investorId: string) => Promise<ApiResult>;
   updateMainnetConfig: (updates: Partial<MainnetConfig>) => Promise<ApiResult>;
   updateTreasuryConfig: (updates: Partial<Pick<TreasuryConfig, 'supportEmail' | 'platformName'>>) => Promise<ApiResult>;
   updateNetworkWallet: (network: BlockchainNetwork, address: string, contractAddress: string) => Promise<ApiResult>;
-  createInvestorInvite: (input: { name: string; email: string; country?: string; investorType?: Investor['investorType'] }) => Promise<{ ok: boolean; error?: string; inviteUrl?: string }>;
+  createInvestorInvite: (input: { name: string; email: string; country?: string; investorType?: Investor['investorType']; allowedStageId?: SaleStageId }) => Promise<{ ok: boolean; error?: string; inviteUrl?: string }>;
   submitSupportTicket: (input: { category: string; subject: string; message: string }) => Promise<ApiResult>;
   updateSupportTicket: (ticketId: string, status: 'Open' | 'In Progress' | 'Closed') => Promise<ApiResult>;
 }

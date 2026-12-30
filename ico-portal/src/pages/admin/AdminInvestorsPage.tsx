@@ -31,10 +31,12 @@ export function AdminInvestorsPage() {
   const [editName, setEditName] = useState('');
   const [editWallet, setEditWallet] = useState('');
   const [editStatus, setEditStatus] = useState<InvestorAccountStatus>('Verified');
+  const [editAllowedStage, setEditAllowedStage] = useState<SaleStageId>('public');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteType, setInviteType] = useState<Investor['investorType']>('Individual');
+  const [inviteAllowedStage, setInviteAllowedStage] = useState<SaleStageId>('public');
   const [oneTimeLink, setOneTimeLink] = useState('');
   const [linkInvestor, setLinkInvestor] = useState<Investor | null>(null);
   const [linkStageId, setLinkStageId] = useState<SaleStageId>('angel');
@@ -77,6 +79,7 @@ export function AdminInvestorsPage() {
     setEditName(inv.name);
     setEditWallet(inv.walletAddress);
     setEditStatus(inv.accountStatus);
+    setEditAllowedStage(inv.allowedStageId ?? 'public');
   };
 
   const handleSaveEdit = async (e: FormEvent) => {
@@ -86,15 +89,21 @@ export function AdminInvestorsPage() {
       name: editName.trim(),
       walletAddress: editWallet.trim(),
       accountStatus: editStatus,
+      allowedStageId: editAllowedStage,
     });
     if (!result.ok) setFormError(result.error || 'Unable to update investor.'); else { setEditInvestor(null); setFormError(''); }
   };
 
   const handleCreateInvite = async (event: FormEvent) => {
     event.preventDefault(); setFormError('');
-    const result = await createInvestorInvite({ name: inviteName.trim(), email: inviteEmail.trim(), investorType: inviteType });
+    const result = await createInvestorInvite({
+      name: inviteName.trim(),
+      email: inviteEmail.trim(),
+      investorType: inviteType,
+      allowedStageId: inviteAllowedStage,
+    });
     if (!result.ok || !result.inviteUrl) { setFormError(result.error || 'Unable to create invite.'); return; }
-    setOneTimeLink(result.inviteUrl); setInviteOpen(false); setInviteName(''); setInviteEmail('');
+    setOneTimeLink(result.inviteUrl); setInviteOpen(false); setInviteName(''); setInviteEmail(''); setInviteAllowedStage('public');
   };
 
 
@@ -113,6 +122,7 @@ export function AdminInvestorsPage() {
         'Registration Date',
         'Verified USDT Investment',
         'Verified SPX Allocation',
+        'Eligible Stage',
         'Account Status',
       ],
       filteredInvestors.map((inv) => {
@@ -125,6 +135,7 @@ export function AdminInvestorsPage() {
           inv.registrationDate,
           m.usdt,
           m.spx,
+          inv.allowedStageId ?? 'public',
           inv.accountStatus,
         ];
       })
@@ -193,6 +204,7 @@ export function AdminInvestorsPage() {
                 <th className="py-3 px-4">Registered</th>
                 <th className="py-3 px-4 text-right">Total Investment</th>
                 <th className="py-3 px-4 text-right">SPX Allocation</th>
+                <th className="py-3 px-4">Eligible Stage</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -218,6 +230,9 @@ export function AdminInvestorsPage() {
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-blue-400 whitespace-nowrap">
                       {formatSpx(metrics.spx, 0)}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap capitalize text-cyan-200">
+                      {inv.allowedStageId ?? 'public'}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <StatusBadge status={inv.accountStatus} />
@@ -342,6 +357,7 @@ export function AdminInvestorsPage() {
           <label className="block space-y-1.5"><span className="text-slate-300">Full name</span><input required maxLength={120} value={inviteName} onChange={(event) => setInviteName(event.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" /></label>
           <label className="block space-y-1.5"><span className="text-slate-300">Email</span><input required type="email" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white" /></label>
           <label className="block space-y-1.5"><span className="text-slate-300">Investor type</span><select value={inviteType} onChange={(event) => setInviteType(event.target.value as Investor['investorType'])} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"><option>Individual</option><option>Institutional</option><option>Syndicate</option></select></label>
+          <label className="block space-y-1.5"><span className="text-slate-300">Eligible sale stage</span><select value={inviteAllowedStage} onChange={(event) => setInviteAllowedStage(event.target.value as SaleStageId)} className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"><option value="public">Public</option><option value="private">Private</option><option value="angel">Angel</option></select></label>
           {formError && <p role="alert" className="text-rose-300">{formError}</p>}
           <div className="flex justify-end"><button className="px-4 py-2 rounded-lg bg-violet-600 text-white font-medium">Create invite link</button></div>
         </form>
@@ -397,6 +413,18 @@ export function AdminInvestorsPage() {
               <option value="Verified">Verified</option>
               <option value="Pending KYC">Pending KYC</option>
               <option value="Suspended">Suspended</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-slate-300 font-medium">Eligible Sale Stage</label>
+            <select
+              value={editAllowedStage}
+              onChange={(e) => setEditAllowedStage(e.target.value as SaleStageId)}
+              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+            >
+              <option value="public">Public</option>
+              <option value="private">Private</option>
+              <option value="angel">Angel</option>
             </select>
           </div>
           <div className="flex justify-end gap-2 pt-2">
