@@ -222,6 +222,7 @@ function rowToInvestor(row) {
     accountStatus: row.account_status, twoFactorEnabled: Boolean(row.two_factor_enabled),
     notifications: safeJson(row.notifications_json, DEFAULT_NOTIFICATIONS), country: row.country,
     investorType: row.investor_type,
+    allowedStageId: row.allowed_stage_id || 'public',
   };
 }
 
@@ -872,7 +873,17 @@ export async function handlePortalData(request, env, url, user) {
       return fail('Link and verify your SPIF address in Account Settings before purchasing SPX.', 403);
     }
 
-    const stageId = typeof body.stageId === 'string' ? body.stageId : 'public';
+    const stageId = typeof body.stageId === 'string' ? body.stageId.trim().toLowerCase() : 'public';
+    if (!['angel', 'private', 'public'].includes(stageId)) {
+      return fail('Invalid sale stage.', 400);
+    }
+    const allowedStageId = investor.allowed_stage_id || 'public';
+    if (stageId !== allowedStageId) {
+      return json({
+        code: 'STAGE_NOT_ELIGIBLE',
+        error: 'Your account is not eligible for the selected sale stage.',
+      }, 403);
+    }
     const stageSellers = activeStageSellers(stageId);
     if (stageSellers.length === 0) {
       return json({ code: 'SELLER_POOLS_REQUIRED', error: 'Cannot open quote while stage seller pools are blank.' }, 409);
@@ -1217,7 +1228,18 @@ export async function handlePortalData(request, env, url, user) {
     }
     const body = await readJson(request);
     if (!body) return fail('Invalid request body.');
-    const stage = await env.DB.prepare('SELECT * FROM sale_stages WHERE id=? AND enabled=1 AND status=\'Active\'').bind(body.stageId).first();
+    const stageId = typeof body.stageId === 'string' ? body.stageId.trim().toLowerCase() : '';
+    if (!['angel', 'private', 'public'].includes(stageId)) return fail('Invalid sale stage.');
+    const investorForStage = await env.DB.prepare('SELECT allowed_stage_id FROM investors WHERE id=? AND user_id=?')
+      .bind(user.investorId, user.id).first();
+    const allowedStageId = investorForStage?.allowed_stage_id || 'public';
+    if (stageId !== allowedStageId) {
+      return json({
+        code: 'STAGE_NOT_ELIGIBLE',
+        error: 'Your account is not eligible for the selected sale stage.',
+      }, 403);
+    }
+    const stage = await env.DB.prepare('SELECT * FROM sale_stages WHERE id=? AND enabled=1 AND status=\'Active\'').bind(stageId).first();
     if (!stage) return fail('Selected sale stage is not active.');
     const today = new Date().toISOString().slice(0, 10);
     if (!stage.start_date || !stage.end_date || today < stage.start_date || today > stage.end_date) return fail('Selected sale stage is outside its configured sale dates.');
@@ -1325,8 +1347,13 @@ export async function handlePortalData(request, env, url, user) {
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO users (id,email,name,role,investor_id,firebase_uid,status,created_at)
           VALUES (?,?,?,'investor',?,NULL,'invited',?)`).bind(userId, email, name, id, Math.floor(Date.now() / 1000)),
-        env.DB.prepare(`INSERT INTO investors (id,user_id,name,email,country,investor_type,registration_date)
-          VALUES (?,?,?,?,?,?,?)`).bind(id, userId, name, email, String(body.country || '').slice(0, 100), ['Individual', 'Institutional', 'Syndicate'].includes(body.investorType) ? body.investorType : 'Individual', timestamp),
+        env.DB.prepare(`INSERT INTO investors (id,user_id,name,email,country,investor_type,allowed_stage_id,registration_date)
+          VALUES (?,?,?,?,?,?,?,?)`).bind(
+          id, userId, name, email, String(body.country || '').slice(0, 100),
+          ['Individual', 'Institutional', 'Syndicate'].includes(body.investorType) ? body.investorType : 'Individual',
+          ['angel', 'private', 'public'].includes(body.allowedStageId) ? body.allowedStageId : 'public',
+          timestamp,
+        ),
         env.DB.prepare(`INSERT INTO audit_events (timestamp,actor_user_id,actor_email,action,target_id,details)
           VALUES (?, ?, ?, 'Created Investor Invite', ?, ?)`)
           .bind(timestamp, user.id, user.email, id, `Created an email allowlist invite for ${email}.`),
@@ -1363,13 +1390,15 @@ export async function handlePortalData(request, env, url, user) {
     if (!existing) return fail('Investor not found.', 404);
     if (body?.accountStatus && !allowedStatuses.includes(body.accountStatus)) return fail('Investor status is invalid.');
     if (body?.investorType && !allowedTypes.includes(body.investorType)) return fail('Investor type is invalid.');
+    if (body?.allowedStageId && !['angel', 'private', 'public'].includes(body.allowedStageId)) return fail('Allowed sale stage is invalid.');
     const statements = [env.DB.prepare(`UPDATE investors SET name=COALESCE(?,name),wallet_address=COALESCE(?,wallet_address),
-      country=COALESCE(?,country),account_status=COALESCE(?,account_status),investor_type=COALESCE(?,investor_type)
+      country=COALESCE(?,country),account_status=COALESCE(?,account_status),investor_type=COALESCE(?,investor_type),
+      allowed_stage_id=COALESCE(?,allowed_stage_id)
       WHERE id=?`).bind(
       body?.name ? String(body.name).trim().slice(0,120) : null,
       body?.walletAddress !== undefined ? String(body.walletAddress).trim().slice(0,128) : null,
       body?.country !== undefined ? String(body.country).trim().slice(0,100) : null,
-      body?.accountStatus || null, body?.investorType || null, existing.id,
+      body?.accountStatus || null, body?.investorType || null, body?.allowedStageId || null, existing.id,
     )];
     if (body?.accountStatus === 'Suspended') {
       statements.push(env.DB.prepare("UPDATE users SET status='disabled' WHERE id=?").bind(existing.user_id));

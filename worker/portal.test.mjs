@@ -30,6 +30,7 @@ let investorMfaMigration;
 let opsAlertsMigration;
 let ownerAuthMigration;
 let ownerPasskeyMigration;
+let stageEligibilityMigration;
 let firebasePrivateKey;
 let firebaseJwk;
 let firebaseAccountOverride = null;
@@ -51,6 +52,7 @@ before(async () => {
   opsAlertsMigration = readFileSync(new URL('../migrations/0008_ops_alerts_and_kill_switch.sql', import.meta.url), 'utf8');
   ownerAuthMigration = readFileSync(new URL('../migrations/0009_owner_passphrase_auth.sql', import.meta.url), 'utf8');
   ownerPasskeyMigration = readFileSync(new URL('../migrations/0010_owner_passkeys_and_stepup.sql', import.meta.url), 'utf8');
+  stageEligibilityMigration = readFileSync(new URL('../migrations/0011_investor_stage_eligibility.sql', import.meta.url), 'utf8');
   const firebasePair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
   firebasePrivateKey = firebasePair.privateKey;
   firebaseJwk = { ...await crypto.subtle.exportKey('jwk', firebasePair.publicKey), kid: 'test-firebase-key', alg: 'RS256', use: 'sig' };
@@ -87,6 +89,7 @@ function makeDb() {
   sqlite.exec(opsAlertsMigration);
   sqlite.exec(ownerAuthMigration);
   sqlite.exec(ownerPasskeyMigration);
+  sqlite.exec(stageEligibilityMigration);
   const wrap = (sql, args = []) => ({
     first: async () => sqlite.prepare(sql).get(...args),
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
@@ -2229,4 +2232,106 @@ test('Investor & Owner auth: Google-only, invitation-only, 4-step registration, 
   assert.equal(postHoldLogin.response.status, 403);
   assert.equal(postHoldLogin.value.code, 'INVESTOR_ENROLLMENT_REQUIRED');
 });
+
+test('public investor cannot buy at angel/private terms and closed stages are rejected', async () => {
+  await bootstrapAdmin();
+  const admin = await login(ADMIN_EMAIL, '');
+  const invite = await createInvite(admin.cookie, 'Public Stage Investor', 'public-stage@example.test');
+  await acceptInvite(invite.inviteUrl);
+  const investor = await login('public-stage@example.test', '');
+  const invId = db.raw.prepare('SELECT id FROM investors WHERE email=?').get('public-stage@example.test').id;
+  const spifAddr = `SPIF ${Array(16).fill('CAFE').join(' ')}`;
+  db.raw.prepare("UPDATE investors SET account_status='Verified', spif_address=?, spif_status='verified' WHERE id=?").run(spifAddr, invId);
+  assert.equal(db.raw.prepare('SELECT allowed_stage_id FROM investors WHERE id=?').get(invId).allowed_stage_id, 'public');
+
+  const today = new Date().toISOString().slice(0, 10);
+  db.raw.prepare("UPDATE sale_stages SET enabled=1, status='Active', start_date=?, end_date=?, token_price='0.05', min_investment_usdt='10', max_investment_usdt='10000', token_allocation_cap='1000000' WHERE id IN ('angel','private','public')").run(today, today);
+  const { xpub } = makeTestXpubs();
+  env.PAYMENTS_ENABLED = 'true';
+  env.BTC_WATCH_ONLY_XPUB = xpub;
+
+  // Public investor cannot quote angel or private stages via ?stage= or body
+  for (const stageId of ['angel', 'private']) {
+    const quoteRes = await call(`/api/quote?stage=${stageId}`, {
+      method: 'POST',
+      cookie: investor.cookie,
+      body: { stageId, asset: 'BTC', network: 'Bitcoin (Native SegWit)', amount: '0.1' },
+    });
+    assert.equal(quoteRes.response.status, 403, `quote ${stageId}: ${JSON.stringify(quoteRes.value)}`);
+    assert.equal(quoteRes.value.code, 'STAGE_NOT_ELIGIBLE');
+
+    const payRes = await call(`/api/payments?stage=${stageId}`, {
+      method: 'POST',
+      cookie: investor.cookie,
+      body: { stageId, chain: 'Ethereum (ERC-20)', asset: 'USDT', usdtAmount: '100', txHash: `0x${'a'.repeat(64)}`, senderWallet: `0x${'1'.repeat(40)}` },
+    });
+    assert.equal(payRes.response.status, 403, `payments ${stageId}: ${JSON.stringify(payRes.value)}`);
+    assert.equal(payRes.value.code, 'STAGE_NOT_ELIGIBLE');
+  }
+
+  // Closed or disabled public stage is rejected on both quote and payments
+  db.raw.prepare("UPDATE sale_stages SET enabled=0, status='Closed' WHERE id='public'").run();
+  const closedPay = await call('/api/payments', {
+    method: 'POST',
+    cookie: investor.cookie,
+    body: { stageId: 'public', chain: 'Ethereum (ERC-20)', asset: 'USDT', usdtAmount: '100', txHash: `0x${'b'.repeat(64)}`, senderWallet: `0x${'1'.repeat(40)}` },
+  });
+  assert.equal(closedPay.response.status, 400);
+  assert.match(closedPay.value.error, /not active/i);
+
+  const closedQuote = await call('/api/quote', {
+    method: 'POST',
+    cookie: investor.cookie,
+    body: { stageId: 'public', asset: 'BTC', network: 'Bitcoin (Native SegWit)', amount: '0.1' },
+  });
+  assert.equal(closedQuote.response.status, 409, JSON.stringify(closedQuote.value));
+  assert.match(closedQuote.value.error, /seller pools|not active/i);
+});
+
+test('Owner can set allowedStageId on invite and edit; preserved on acceptance and blocked for investors', async () => {
+  await bootstrapAdmin();
+  const admin = await login(ADMIN_EMAIL, '');
+
+  // Invite with allowedStageId: 'angel'
+  const created = await call('/api/admin/investors', {
+    method: 'POST',
+    cookie: admin.cookie,
+    body: { name: 'Angel Invitee', email: 'angel-invitee@example.test', investorType: 'Institutional', allowedStageId: 'angel' },
+  });
+  assert.equal(created.response.status, 201, JSON.stringify(created.value));
+  const angelId = created.value.investorId;
+  assert.equal(db.raw.prepare('SELECT allowed_stage_id FROM investors WHERE id=?').get(angelId).allowed_stage_id, 'angel');
+
+  // Accept invite and confirm allowed_stage_id stays 'angel'
+  await acceptInvite(created.value.inviteUrl);
+  assert.equal(db.raw.prepare('SELECT allowed_stage_id FROM investors WHERE id=?').get(angelId).allowed_stage_id, 'angel');
+
+  // Investor cannot self-promote allowedStageId
+  const angel = await login('angel-invitee@example.test', '');
+  const selfPromote = await call(`/api/admin/investors/${angelId}`, {
+    method: 'PATCH',
+    cookie: angel.cookie,
+    body: { allowedStageId: 'private' },
+  });
+  assert.ok([401, 403].includes(selfPromote.response.status), `self-promote status=${selfPromote.response.status}`);
+  assert.equal(db.raw.prepare('SELECT allowed_stage_id FROM investors WHERE id=?').get(angelId).allowed_stage_id, 'angel');
+
+  // Owner rejects invalid stage values
+  const invalidStage = await call(`/api/admin/investors/${angelId}`, {
+    method: 'PATCH',
+    cookie: admin.cookie,
+    body: { allowedStageId: 'vip' },
+  });
+  assert.equal(invalidStage.response.status, 400);
+
+  // Owner updates allowedStageId to 'private'
+  const updated = await call(`/api/admin/investors/${angelId}`, {
+    method: 'PATCH',
+    cookie: admin.cookie,
+    body: { allowedStageId: 'private' },
+  });
+  assert.equal(updated.response.status, 200, JSON.stringify(updated.value));
+  assert.equal(db.raw.prepare('SELECT allowed_stage_id FROM investors WHERE id=?').get(angelId).allowed_stage_id, 'private');
+});
+
 

@@ -64,6 +64,7 @@ export interface Investor {
   notifications: NotificationPreferences;
   country: string;
   investorType: 'Individual' | 'Institutional' | 'Syndicate';
+  allowedStageId?: SaleStageId;
 }
 
 export interface VerificationHistoryEvent {
