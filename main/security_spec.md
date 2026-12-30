@@ -24,6 +24,6 @@ Current architecture (verified against code):
 | Dashboards | Yes (`ico-portal/`) | Yes (`main/`) | Worker configured (not live-verified from this container) | Yes |
 | Blank seller pool guard | Yes (`409`) | Yes (`409`) | Yes (pools blank `[]`) | Yes |
 | SPX claiming | Disabled (`403`) | Disabled by default | No | Yes |
-| SPHINCS+ login verification | Not in login | Not in login (`planned_not_live`) | No | Unconfigured `503` check (Worker) |
+| SPHINCS+ login verification | Not in login (optional external `/api/investor/spif/verify` fails closed `503`; `SPHINXHASH-128s-robust` 32 B key / 4,864 B sig & `investor*` domains) | Not in login (`/investor/bind-key` returns `503 WALLET_VERIFIER_UNAVAILABLE`; `normalizePublicKeyHex` requires exact 32 bytes) | No | Unconfigured `503` check (Worker) & `main/test/public-key-hex.test.ts` |
 
 See [`../README.md`](../README.md), [`../ico-portal/README.md`](../ico-portal/README.md), [`../SECURITY.md`](../SECURITY.md), and [`../RELEASE_RUNBOOK.md`](../RELEASE_RUNBOOK.md) for full details (env variable names only; BTC/ETH/ZEC rates are examples only).

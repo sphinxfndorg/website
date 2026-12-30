@@ -27,7 +27,7 @@ This document reflects the security controls **currently implemented in the repo
 | **Investor & Owner dashboards** | Yes (`ico-portal/`) | Yes (`InvestorIcoDashboard.tsx`, `OwnerIcoDashboard.tsx`) | Worker routes configured (not live-verified from this container); Express disabled in prod | Worker & Express API tests + TypeScript lint |
 | **Blank seller pool guard** | Yes (`409 SELLER_POOLS_REQUIRED` on `PUT /api/admin/stages` and `POST /api/investor/quote`) | Yes (`409 SELLER_POOLS_REQUIRED` + disk reload guard) | Yes | Yes |
 | **SPX claiming** | Disabled (`403`) | Disabled by default (`mainnetLaunched: false`, `claimEnabled: false`) | No | Yes |
-| **SPHINCS+ login verification** | **Not used in login** (optional `/api/investor/spif/verify` fails closed `503` without `SPIF_VERIFIER_URL`/`SPIF_VERIFIER_TOKEN`) | **Not used in login** (`/investor/bind-key` returns `sphincsProofStatus: 'planned_not_live'`) | No | Worker unconfigured `503` test (`portal.test.mjs`) |
+| **SPHINCS+ login verification** | **Not used in login** (optional `/api/investor/spif/verify` fails closed `503` without `SPIF_VERIFIER_URL`/`SPIF_VERIFIER_TOKEN`; Go verifier enforces `SPHINXHASH-128s-robust` 32 B key / 4,864 B sig & `investor*` domains) | **Not used in login** (`/investor/bind-key` returns `503 WALLET_VERIFIER_UNAVAILABLE`; `normalizePublicKeyHex` requires exact 32 bytes) | No | Worker unconfigured `503` test (`portal.test.mjs`) & `main/test/public-key-hex.test.ts` |
 
 ## Secret & Data Storage
 
@@ -50,7 +50,7 @@ This document reflects the security controls **currently implemented in the repo
 7. **SPHINCS+ proof-of-possession:** Not used in login on either backend.
 8. **Example rates disclaimer:** Worked calculation rates (`BTC = $49,800`, `ETH = $1,600`, `ZEC = $800`) are **examples only**, not live quotes.
 9. **Worker investor/Owner auth (local code and tests):**
-   - Google Sign-In (`google.com`) is now enforced on `investor.sphinxfnd.org`, `treasury.sphinxfnd.org`, and retained Worker blog-admin APIs; `password` tokens are rejected (`401`).
+   - Google Sign-In (`google.com`) is enforced on `investor.sphinxfnd.org` and `treasury.sphinxfnd.org` via `worker/firebase-auth.js`; `password` tokens are rejected (`401`). `RS256` is used strictly for upstream Google/Firebase ID token verification (not Sphinx-native crypto).
    - Investors complete a strict 4-step registration (Google → 128-bit passphrase shown once + `.txt` ack + server-checked re-entry → TOTP → 10 × 80-bit recovery codes + `.txt` ack) and 3-step login (Google → passphrase → TOTP; recovery code replaces TOTP only). Legacy sessions and unenrolled investors are rejected (`401`) on every investor route.
    - Recovery codes are single-use. Current passphrase and recovery hashes use Argon2id keyed with `AUTH_PEPPER`; legacy HMAC passphrase/recovery hashes fail closed. Production migration `0009` remains pending.
    - Browsers cannot cryptographically prove `.txt` writes to disk; `downloaded: true` / `confirmed: true` are client-acknowledged flags enforced by the server state machine.
@@ -76,7 +76,7 @@ Every route in `worker/` was audited for authentication, authorization, CSRF, in
 | `GET /api/health`, `GET /api/blog*`, `GET /api/public/treasury` | Public read-only (zero PII/secrets) | N/A (`GET`) | Slug regex, bounded `limit` | Cloudflare edge | No user data returned |
 | `POST /api/auth/investor/register/*`, `login/*`, `recovery-hold*` | Google ID token (`google.com`) + sequential flow cookie | Origin + `Sec-Fetch-Site` + `X-Portal-Request: 1` | BIP-39 12w, 6-digit TOTP, 16-char code, body size cap | D1 IP rate limit (`15`/`30`/`10` per 15m) + progressive account lockout + 5-try flow cap | Scoped to `flow.user_id` & bound `firebase_uid` |
 | `POST /api/auth/recovery-hold*`, `/api/auth/passkey/*` | Authenticated portal user (`google_passphrase_mfa` or admin TOTP) | Origin + `Sec-Fetch-Site` + `X-Portal-Request: 1` + admin `X-CSRF-Token` | Reason length, CBOR/WebAuthn origin + RP ID + `signCount` | D1 user rate limit (`5`/`10`/`20` per 15m) | Scoped to `user.id` |
-| `POST /api/admin/blog/mfa/logout`, `/api/admin/blog*`, `/admins*` | Google ID token + D1 `blog_admins` + Blog TOTP session | **`Origin` + `X-Portal-Request: 1` (fixed on logout)** + `X-CSRF-Token` | `parse5` HTML sanitization, slug/category/length checks | Setup/recovery limits + `20`/`60` per 15m on admin/post writes | Primary-only for `/admins*` |
+| `/api/admin/blog*` | **Removed (`404`; `403` cross-origin)** | `sameOrigin` + `X-Portal-Request: 1` | N/A | N/A | Blog authoring CMS removed; `worker/blog-data.js` is public read-only (`GET /api/blog*`) |
 | `GET /api/portal`, `GET /api/investor/orders` | Authenticated investor or TOTP admin | N/A (`GET`) | N/A | Edge | Filtered strictly by `investor_id = user.investorId` for investors |
 | `POST /api/investor/spif/challenge`, `/verify` | Investor only (`role != 'admin'`) | Origin + `Sec-Fetch-Site` + `X-Portal-Request: 1` | Normalized SPIF format, single-use 15m challenge | `5`/`10` per 15m | Scoped to `user.investorId` |
 | `POST /api/quote*`, `POST /api/payments`, `POST /api/investor/orders/:id/verify` | Investor (verified + verified SPIF) | Origin + `Sec-Fetch-Site` + `X-Portal-Request: 1` | Asset/network/decimal BigInt, tx hash regex, kill switch **before** `PAYMENTS_ENABLED` | `20`/`15`/`30` per 15m | `order.investor_id === user.investorId` (`403` otherwise) |
@@ -92,7 +92,7 @@ Every route in `worker/` was audited for authentication, authorization, CSRF, in
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Worker, shared & script tests | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` | **68/68 PASS** (+1 new staging stress test verified individually) |
+| Worker, shared & script tests | `node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs` | **64/64 PASS** (after removing obsolete blog-admin CMS tests; `main/test/public-key-hex.test.ts` **1/1 PASS**) |
 | TypeScript lint | `npm run lint` | **PASS** (`main` and `ico-portal`) |
 | Gitleaks Git history scan | `gitleaks git --redact --no-banner --gitleaks-ignore-path .gitleaksignore .` | **PASS** (0 leaks) |
 | Firestore rules emulator tests | `npm --prefix main run test:firestore-rules` | **PASS** (owner-verified in local Terminal) |

@@ -19,7 +19,7 @@
 | **Dashboards (`ico-portal/`, `main/`)** | Yes | Yes | Worker routes configured (not live-verified from this container); Express disabled in prod | Worker & Express tests + TypeScript lint |
 | **Blank seller pool guard** | Yes (`409 SELLER_POOLS_REQUIRED` on stage activation & quotes) | Yes (`409 SELLER_POOLS_REQUIRED` + disk reload guard) | Yes (all pools `[]`) | Yes |
 | **SPX claiming** | Disabled (`403`) | Disabled by default (`mainnetLaunched: false`, `claimEnabled: false`) | No | Yes |
-| **SPHINCS+ login verification** | **Not in login** (optional external `/api/investor/spif/verify` fails closed `503`) | **Not in login** (`/investor/bind-key` returns `sphincsProofStatus: 'planned_not_live'`) | No | Worker unconfigured `503` test |
+| **SPHINCS+ login verification** | **Not in login** (optional external `/api/investor/spif/verify` fails closed `503`; Go verifier enforces `SPHINXHASH-128s-robust` 32 B key / 4,864 B sig & `investor*` domains) | **Not in login** (`/investor/bind-key` returns `503 WALLET_VERIFIER_UNAVAILABLE`; `normalizePublicKeyHex` requires exact 32 bytes) | No | Worker unconfigured `503` test & `main/test/public-key-hex.test.ts` |
 
 ## Blocking Pre-Launch Gates (Do Not Flip `PAYMENTS_ENABLED` Until Cleared)
 
@@ -45,7 +45,8 @@
 ## Local Verification
 
 ```sh
-node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs   # 68/68 PASS (+1 staging stress test verified)
+node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs   # 64/64 PASS
+npx --prefix main tsx --test main/test/public-key-hex.test.ts       # 1/1 PASS
 npm run lint && npm run build                                        # PASS
 gitleaks git --redact --no-banner --gitleaks-ignore-path .gitleaksignore .  # PASS (0 leaks)
 npm --prefix main run test:firestore-rules                           # PASS (owner-verified locally)
@@ -53,7 +54,7 @@ npm --prefix main run test:firestore-rules                           # PASS (own
 
 ## Environment Variable Names Only (Never Secret Values)
 
-- **Worker (`worker/`):** `APP_ENV`, `PORTAL_AUTH_ENABLED`, `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_APP_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `OWNER_FIREBASE_UIDS` *(Worker secret — comma-separated UID allowlist)*, `BLOG_ADMIN_BOOTSTRAP_EMAIL`, `BLOG_REQUIRE_MFA`, `MFA_ENCRYPTION_KEY` *(Worker secret — 43-char base64url 32-byte key)*, `AUTH_PEPPER` *(Worker secret)*, `AUTH_PEPPER_VERSION`, `AUTH_PEPPER_PREVIOUS` *(Worker secret, rotation only)*, `AUTH_PEPPER_PREVIOUS_VERSION`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` *(Worker secret)*, `RESEND_API_KEY` *(Worker secret — Resend email alerts)*, `ALERT_FROM_EMAIL`, `ALERT_ADMIN_EMAILS`, `ALERT_WEBHOOK_URL` *(optional HTTPS webhook)*, `ALERT_WEBHOOK_SECRET` *(Worker secret, optional HMAC-SHA-256 signing)*, `PAYMENTS_ENABLED`, `PORTAL_ORIGIN`, `PORTAL_ADMIN_DOMAIN`, `CSP_CONNECT_ORIGINS`, `SPHINX_CHAIN_ID`, `SPIF_SITE_DOMAIN`, `SPIF_VERIFIER_URL`, `SPIF_VERIFIER_TOKEN`, `TREASURY_APPROVER_EMAILS`, `WEBAUTHN_RP_ID`, `ICO_NETWORK_MODE`, `BTC_EXPLORER_API_URL`, `ETH_RPC_URL`, `ARB_RPC_URL`, `BSC_RPC_URL`, `POLYGON_RPC_URL`, `TRON_API_URL`, `TRON_PRO_API_KEY`, `ZEC_EXPLORER_PRIMARY_URL`, `ZEC_EXPLORER_SECONDARY_URL`, `ETH_USDT_TESTNET_CONTRACT`, `ARB_USDT_TESTNET_CONTRACT`, `BSC_USDT_TESTNET_CONTRACT`, `POLYGON_USDT_TESTNET_CONTRACT`, `TRON_USDT_TESTNET_CONTRACT`, `BTC_WATCH_ONLY_XPUB`, `ZEC_WATCH_ONLY_XPUB`, `EVM_WATCH_ONLY_XPUB`, `TRON_WATCH_ONLY_XPUB`.
+- **Worker (`worker/`):** `APP_ENV`, `PORTAL_AUTH_ENABLED`, `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_APP_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `OWNER_FIREBASE_UIDS` *(Worker secret — comma-separated UID allowlist)*, `MFA_ENCRYPTION_KEY` *(Worker secret — 43-char base64url 32-byte key)*, `AUTH_PEPPER` *(Worker secret)*, `AUTH_PEPPER_VERSION`, `AUTH_PEPPER_PREVIOUS` *(Worker secret, rotation only)*, `AUTH_PEPPER_PREVIOUS_VERSION`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` *(Worker secret)*, `RESEND_API_KEY` *(Worker secret — Resend email alerts)*, `ALERT_FROM_EMAIL`, `ALERT_ADMIN_EMAILS`, `ALERT_WEBHOOK_URL` *(optional HTTPS webhook)*, `ALERT_WEBHOOK_SECRET` *(Worker secret, optional HMAC-SHA-256 signing)*, `PAYMENTS_ENABLED`, `PORTAL_ORIGIN`, `PORTAL_ADMIN_DOMAIN`, `CSP_CONNECT_ORIGINS`, `SPHINX_CHAIN_ID`, `SPIF_SITE_DOMAIN`, `SPIF_VERIFIER_URL`, `SPIF_VERIFIER_TOKEN`, `TREASURY_APPROVER_EMAILS`, `WEBAUTHN_RP_ID`, `ICO_NETWORK_MODE`, `BTC_EXPLORER_API_URL`, `ETH_RPC_URL`, `ARB_RPC_URL`, `BSC_RPC_URL`, `POLYGON_RPC_URL`, `TRON_API_URL`, `TRON_PRO_API_KEY`, `ZEC_EXPLORER_PRIMARY_URL`, `ZEC_EXPLORER_SECONDARY_URL`, `ETH_USDT_TESTNET_CONTRACT`, `ARB_USDT_TESTNET_CONTRACT`, `BSC_USDT_TESTNET_CONTRACT`, `POLYGON_USDT_TESTNET_CONTRACT`, `TRON_USDT_TESTNET_CONTRACT`, `BTC_WATCH_ONLY_XPUB`, `ZEC_WATCH_ONLY_XPUB`, `EVM_WATCH_ONLY_XPUB`, `TRON_WATCH_ONLY_XPUB`.
 - **Express (`main/server/`):** Disabled in production unless `ENABLE_EXPRESS_PORTAL_API=true`. Uses the same verifier/xpub variable names plus `NODE_ENV`, `APP_URL`, `ALLOWED_ORIGIN`, `COOKIE_SAMESITE`, `OWNER_EMAIL`, `OWNER_REQUIRE_PASSKEY`, `AUTH_KEY_ENCRYPTION_SECRET`, `SPHINX_AUTH_STORAGE`, `SPHINX_DATA_DIR`, `SPHINX_ICO_PERSIST`.
 - **Frontend Vite builds:** `VITE_TURNSTILE_SITE_KEY`, `VITE_FIREBASE_APPCHECK_SITE_KEY`, `VITE_GA_MEASUREMENT_ID`, `VITE_SPHINX_RPC_URL`, `VITE_SPHINX_EXPLORER_API_URL`, `DISABLE_HMR`.
 
@@ -119,13 +120,9 @@ npx wrangler versions deploy <NEW_VERSION_ID>@100% --yes
 
 In production (`NODE_ENV=production`), Express `/api/auth/hardened` and `/api/ico` stay disabled (`503`) unless `ENABLE_EXPRESS_PORTAL_API=true` is explicitly set. If ever enabled, `AUTH_KEY_ENCRYPTION_SECRET` is mandatory (fails closed if unset in durable file mode), `SPHINX_DATA_DIR` must sit on persistent storage with `0700`/`0600` permissions, and `OWNER_REQUIRE_PASSKEY` must not be set to `"false"`.
 
-## 5. Blog Admin Bootstrap (D1)
+## 5. Removed Blog Admin CMS & Legacy Bootstrap
 
-The legacy `/api/auth/bootstrap-admin` endpoint for the Owner account has been **removed (`404`)**; Owner registration uses `POST /api/auth/owner/register/start` gated by `OWNER_FIREBASE_UIDS`. Only retained blog-admin MFA enrollment uses setup tokens:
-
-```sh
-node scripts/create-admin-mfa-setup-token.mjs blog <FIREBASE_UID> production
-```
+Both the legacy `/api/auth/bootstrap-admin` endpoint and all `/api/admin/blog*` CMS authoring endpoints have been **removed (`404`; `403` without same-origin/CSRF headers)**. Owner registration uses `POST /api/auth/owner/register/start` gated by `OWNER_FIREBASE_UIDS`. `worker/blog-data.js` serves only public read-only `GET /api/blog` and `GET /api/blog/:slug`.
 
 ## 6. Firestore Rules
 
