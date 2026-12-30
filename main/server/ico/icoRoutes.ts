@@ -76,7 +76,6 @@ import {
   isValidSellerPoolId,
   isValidTxHashForNetwork,
   isValidWalletForNetwork,
-  normalizePublicKeyHex,
   normalizeSpifAddress,
   parseDecimalScaled,
   persistIcoState,
