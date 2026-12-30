@@ -36,6 +36,7 @@ const MIGRATION_FILES = [
   '../migrations/0008_ops_alerts_and_kill_switch.sql',
   '../migrations/0009_owner_passphrase_auth.sql',
   '../migrations/0010_owner_passkeys_and_stepup.sql',
+  '../migrations/0011_investor_stage_eligibility.sql',
 ];
 
 let migrations = [];
