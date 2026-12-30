@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './main.js';
+import { verifyFirebaseIdentity, verifyFirebaseAccountStatus } from './firebase-auth.js';
 import { sha256, totpCode } from './admin-mfa.js';
 import { setStageSellersForTests } from './portal-data.js';
 import {
@@ -126,7 +127,7 @@ let db;
 let env;
 beforeEach(() => {
   db = makeDb();
-  env = { DB: db, OWNER_FIREBASE_UIDS: portalUid(ADMIN_EMAIL), BLOG_ADMIN_BOOTSTRAP_EMAIL: ADMIN_EMAIL, TURNSTILE_SECRET_KEY: 'test-turnstile-secret-fixture', MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', WEBAUTHN_RP_ID: 'treasury.sphinxfnd.org', SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org', PORTAL_ORIGIN: 'https://investor.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org' };
+  env = { DB: db, OWNER_FIREBASE_UIDS: portalUid(ADMIN_EMAIL), TURNSTILE_SECRET_KEY: 'test-turnstile-secret-fixture', MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), APP_ENV: 'production', WEBAUTHN_RP_ID: 'treasury.sphinxfnd.org', SPIF_SITE_DOMAIN: 'investor.sphinxfnd.org', PORTAL_ORIGIN: 'https://investor.sphinxfnd.org', PORTAL_ADMIN_DOMAIN: 'treasury.sphinxfnd.org' };
   env.FIREBASE_PROJECT_ID = 'sphinx-fnd';
   env.FIREBASE_WEB_API_KEY = 'test-firebase-web-api-key';
   env.AUTH_PEPPER = 'test-worker-secret-pepper-value-at-least-32-bytes-long!!';
@@ -148,29 +149,6 @@ async function firebaseJwt({ uid = 'firebase-admin-uid', email = ADMIN_EMAIL, em
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', firebasePrivateKey, new TextEncoder().encode(input));
   const encodedSignature = Buffer.from(signature).toString('base64url');
   return `Bearer ${input}.${mutateSignature ? `${encodedSignature[0] === 'A' ? 'B' : 'A'}${encodedSignature.slice(1)}` : encodedSignature}`;
-}
-
-function allowBlogAdmin(uid = 'firebase-admin-uid', email = ADMIN_EMAIL, label = 'Primary administrator') {
-  db.raw.prepare(`INSERT INTO blog_admins(firebase_uid,email,label,added_by_uid,created_at,revoked_at) VALUES(?,?,?,?,?,NULL)`)
-    .run(uid, email, label, uid, new Date().toISOString());
-}
-
-async function createBlogAdminMfaSession(uid = 'firebase-admin-uid', email = ADMIN_EMAIL) {
-  allowBlogAdmin(uid, email);
-  const setupToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  db.raw.prepare(`INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'blog',?,?,NULL,?)`)
-    .run(await sha256(setupToken), uid, Math.floor(Date.now() / 1000) + 3600, Math.floor(Date.now() / 1000));
-  const firebaseAuthorization = await firebaseJwt({ uid, email });
-  const begin = await call('/api/admin/blog/mfa/enroll/start', { method: 'POST', host: 'sphinxfnd.org', authorization: firebaseAuthorization, body: { setupToken } });
-  assert.equal(begin.response.status, 200, JSON.stringify(begin.value));
-  const secret = begin.value.secret;
-  const enrollCookie = begin.response.headers.get('set-cookie')?.match(/admin_mfa_enrollment=([^;,]+)/)?.[1];
-  const activated = await call('/api/admin/blog/mfa/enroll/activate', { method: 'POST', host: 'sphinxfnd.org', cookie: `admin_mfa_enrollment=${enrollCookie}`, authorization: firebaseAuthorization, body: { code: await totpCode(secret) } });
-  assert.equal(activated.response.status, 200, JSON.stringify(activated.value));
-  const setCookie = activated.response.headers.get('set-cookie') || '';
-  const session = setCookie.match(/admin_mfa_session=([^;,]+)/)?.[1];
-  const csrf = setCookie.match(/admin_mfa_csrf=([^;,]+)/)?.[1];
-  return { cookie: `admin_mfa_session=${session}; admin_mfa_csrf=${csrf}`, secret, recoveryCodes: activated.value.recoveryCodes };
 }
 
 async function call(path, { method = 'GET', body, cookie, bootstrap = false, ip = '192.0.2.10', host = 'investor.sphinxfnd.org', authorization, turnstile = true, turnstileToken, passkeyGrant = true } = {}) {
@@ -428,136 +406,69 @@ test('public D1 blog API returns published content only', async () => {
   assert.deepEqual(result.value.posts.map((post) => post.slug), ['approved-post']);
 });
 
-test('blog admin page is public shell and API uses Firebase plus Worker TOTP sessions', async () => {
-  const assetRequests = [];
-  env.ASSETS = { fetch: async (request) => { assetRequests.push(new URL(request.url).pathname); return new Response('CMS shell'); } };
-  const page = await worker.fetch(new Request('https://sphinxfnd.org/admin/blog'), env, {});
-  assert.equal(page.status, 200);
-  assert.deepEqual(assetRequests, ['/admin/blog']);
-  const admin = await createBlogAdminMfaSession();
-  const me = await call('/api/admin/blog/me', { host: 'sphinxfnd.org', cookie: admin.cookie, authorization: await firebaseJwt() });
-  assert.equal(me.response.status, 200, JSON.stringify(me.value));
-  assert.equal(me.value.user.role, 'admin');
-});
-
-test('Blog MFA setup tokens expire and can start enrollment only once', async () => {
-  allowBlogAdmin();
-  const authorization = await firebaseJwt();
-  const now = Math.floor(Date.now() / 1000);
-  const expiredToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  db.raw.prepare(`INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'blog','firebase-admin-uid',?,NULL,?)`)
-    .run(await sha256(expiredToken), now - 1, now);
-  const expired = await call('/api/admin/blog/mfa/enroll/start', { method: 'POST', host: 'sphinxfnd.org', authorization, body: { setupToken: expiredToken } });
-  assert.equal(expired.response.status, 401);
-  const oneTimeToken = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-  db.raw.prepare(`INSERT INTO admin_mfa_setup_tokens(token_hash,system,subject,expires_at,used_at,created_at) VALUES(?,'blog','firebase-admin-uid',?,NULL,?)`)
-    .run(await sha256(oneTimeToken), now + 3600, now);
-  const started = await call('/api/admin/blog/mfa/enroll/start', { method: 'POST', host: 'sphinxfnd.org', authorization, body: { setupToken: oneTimeToken } });
-  assert.equal(started.response.status, 200);
-  assert.equal(typeof started.value.secret, 'string');
-  const reused = await call('/api/admin/blog/mfa/enroll/start', { method: 'POST', host: 'sphinxfnd.org', authorization, body: { setupToken: oneTimeToken } });
-  assert.equal(reused.response.status, 401);
-});
-
-test('Blog admin read rejects missing and expired TOTP sessions', async () => {
-  const admin = await createBlogAdminMfaSession();
-  const identity = await firebaseJwt();
-  const missing = await call('/api/admin/blog/me', { host: 'sphinxfnd.org', authorization: identity });
-  assert.equal(missing.response.status, 401);
-  const session = admin.cookie.match(/admin_mfa_session=([^;]+)/)?.[1];
-  db.raw.prepare('UPDATE admin_mfa_sessions SET expires_at=? WHERE token_hash=?').run(Math.floor(Date.now() / 1000) - 1, await sha256(session));
-  const expired = await call('/api/admin/blog/me', { host: 'sphinxfnd.org', cookie: admin.cookie, authorization: identity });
-  assert.equal(expired.response.status, 401);
-});
-
-test('Blog TOTP rejects wrong and reused authenticator codes', async () => {
-  const authorization = await firebaseJwt();
-  const admin = await createBlogAdminMfaSession();
-  const candidates = await Promise.all([-1, 0, 1].map((offset) => totpCode(admin.secret, (Math.floor(Date.now() / 30_000) + offset) * 30_000)));
-  let wrongCode = '000000';
-  while (candidates.includes(wrongCode)) wrongCode = String(Number(wrongCode) + 1).padStart(6, '0');
-  const wrong = await call('/api/admin/blog/mfa/verify', { method: 'POST', host: 'sphinxfnd.org', authorization, body: { code: wrongCode } });
-  assert.equal(wrong.response.status, 401);
-  const credential = db.raw.prepare("SELECT last_counter FROM admin_mfa_credentials WHERE system='blog' AND subject='firebase-admin-uid'").get();
-  const counter = Math.max(Math.floor(Date.now() / 30_000), credential.last_counter + 1);
-  const code = await totpCode(admin.secret, counter * 30_000);
-  const accepted = await call('/api/admin/blog/mfa/verify', { method: 'POST', host: 'sphinxfnd.org', authorization, body: { code } });
-  assert.equal(accepted.response.status, 200, JSON.stringify(accepted.value));
-  const replayed = await call('/api/admin/blog/mfa/verify', { method: 'POST', host: 'sphinxfnd.org', authorization, body: { code } });
-  assert.equal(replayed.response.status, 401);
-});
-
-test('blog writes verify Firebase identity and sanitize with the shared HTML allowlist', async () => {
-  const payload = { slug:'server-sanitized-post',title:'Server sanitized blog post',category:'Engineering',publishedLabel:'Technical Briefing',readingTime:'4 min read',author:'Sphinx Team',summary:'A summary long enough to satisfy server validation.',content:'<p onclick="alert(1)">Safe formatting</p><script>alert(1)</script><a href="javascript:alert(2)">unsafe link</a><a href="../guide">relative link</a>',status:'draft' };
-  const admin = await createBlogAdminMfaSession();
-  const noSession = await call('/api/admin/blog', { method:'POST', body:payload, host:'sphinxfnd.org', authorization:await firebaseJwt() });
-  assert.equal(noSession.response.status, 401);
-  const created = await call('/api/admin/blog', { method:'POST', body:payload, host:'sphinxfnd.org', cookie:admin.cookie, authorization:await firebaseJwt() });
-  assert.equal(created.response.status, 201, JSON.stringify(created.value));
-  assert.equal(created.value.post.content, '<p>Safe formatting</p><a>unsafe link</a><a href="../guide">relative link</a>');
-  const read = await call('/api/admin/blog', { host:'sphinxfnd.org', cookie:admin.cookie, authorization:await firebaseJwt() });
-  assert.equal(read.response.status, 200);
-  assert.ok(read.value.posts.some((post) => post.slug === payload.slug));
-});
-
-test('blog admin rejects invalid Firebase signatures, issuer, audience, expiry, provider, email verification, and stale auth_time', async () => {
-  allowBlogAdmin();
-  const invalidCases = [
-    ['signature', await firebaseJwt({ mutateSignature: true })],
-    ['issuer', await firebaseJwt({ iss: 'https://securetoken.google.com/attacker' })],
-    ['audience', await firebaseJwt({ aud: 'attacker-project' })],
-    ['expiry', await firebaseJwt({ exp: Math.floor(Date.now() / 1000) - 1 })],
-    ['provider', await firebaseJwt({ provider: 'password' })],
-    ['unverified email', await firebaseJwt({ emailVerified: false })],
-    ['old authentication', await firebaseJwt({ authTime: Math.floor(Date.now() / 1000) - 601 })],
+test('removed blog admin CMS endpoints return 404', async () => {
+  const routes = [
+    ['/api/admin/blog', 'GET'],
+    ['/api/admin/blog', 'POST'],
+    ['/api/admin/blog/me', 'GET'],
+    ['/api/admin/blog/mfa/enroll/start', 'POST'],
+    ['/api/admin/blog/mfa/verify', 'POST'],
+    ['/api/admin/blog/mfa/logout', 'POST'],
+    ['/api/admin/blog/admins', 'GET'],
   ];
-  for (const [name, token] of invalidCases) {
-    const result = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
-    assert.equal(result.response.status, 401, `${name}: ${JSON.stringify(result.value)}`);
+  for (const [path, method] of routes) {
+    const res = await call(path, { method, host: 'sphinxfnd.org', authorization: await firebaseJwt() });
+    assert.equal(res.response.status, 404, `${method} ${path} should be 404`);
   }
 });
 
-test('blog admin requires the Firebase second-factor claim when MFA enforcement is enabled', async () => {
-  allowBlogAdmin();
-  env.BLOG_REQUIRE_MFA = 'true';
-  const firstFactorOnly = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: await firebaseJwt() });
-  assert.equal(firstFactorOnly.response.status, 401);
-  assert.equal(firstFactorOnly.value.code, 'mfa_required');
-  const secondFactor = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: await firebaseJwt({ secondFactor: 'phone' }) });
-  assert.equal(secondFactor.response.status, 403, JSON.stringify(secondFactor.value));
-  assert.match(secondFactor.value.error, /enrollment/);
+test('firebase-auth rejects invalid signatures, issuer, audience, expiry, provider, email verification, and stale auth_time', async () => {
+  const invalidCases = [
+    ['signature', await firebaseJwt({ mutateSignature: true }), 'invalid_signature'],
+    ['issuer', await firebaseJwt({ iss: 'https://securetoken.google.com/attacker' }), 'invalid_iss'],
+    ['audience', await firebaseJwt({ aud: 'attacker-project' }), 'invalid_aud'],
+    ['expiry', await firebaseJwt({ exp: Math.floor(Date.now() / 1000) - 1 }), 'token_expired'],
+    ['provider', await firebaseJwt({ provider: 'password' }), 'invalid_provider'],
+    ['unverified email', await firebaseJwt({ emailVerified: false }), 'email_unverified'],
+    ['old authentication', await firebaseJwt({ authTime: Math.floor(Date.now() / 1000) - 601 }), 'reauth_required'],
+  ];
+  for (const [name, token, expectedFailure] of invalidCases) {
+    const request = new Request('https://investor.sphinxfnd.org/api/auth/me', { headers: { authorization: token } });
+    const identity = await verifyFirebaseIdentity(request, env);
+    assert.equal(identity?.failure, expectedFailure, `${name}: ${JSON.stringify(identity)}`);
+  }
 });
 
-test('blog admin rejects revoked, disabled, mismatched, and unallowlisted Firebase accounts', async () => {
-  allowBlogAdmin();
-  const token = await firebaseJwt();
+test('firebase-auth requires the Firebase second-factor claim when requireMfa is true', async () => {
+  const firstFactorReq = new Request('https://investor.sphinxfnd.org/api/auth/me', { headers: { authorization: await firebaseJwt() } });
+  const firstFactorOnly = await verifyFirebaseIdentity(firstFactorReq, env, { requireMfa: true });
+  assert.equal(firstFactorOnly?.failure, 'mfa_required');
+  const secondFactorReq = new Request('https://investor.sphinxfnd.org/api/auth/me', { headers: { authorization: await firebaseJwt({ secondFactor: 'phone' }) } });
+  const secondFactor = await verifyFirebaseIdentity(secondFactorReq, env, { requireMfa: true });
+  assert.equal(secondFactor?.uid, 'firebase-admin-uid');
+});
+
+test('firebase-auth rejects revoked, disabled, mismatched accounts and fails closed when lookup is unavailable', async () => {
+  const token = (await firebaseJwt()).replace(/^Bearer /, '');
+  const identity = { uid: 'firebase-admin-uid', email: ADMIN_EMAIL, authTime: Math.floor(Date.now() / 1000) };
+
   firebaseAccountOverride = { body: { users: [{ localId: 'firebase-admin-uid', email: ADMIN_EMAIL, emailVerified: true, disabled: true, validSince: '0' }] } };
-  const disabled = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
-  assert.equal(disabled.response.status, 401);
+  assert.equal((await verifyFirebaseAccountStatus(identity, token, env)).status, 401);
 
   firebaseAccountOverride = { body: { users: [{ localId: 'firebase-admin-uid', email: ADMIN_EMAIL, emailVerified: true, disabled: false, validSince: String(Math.floor(Date.now() / 1000) + 1) }] } };
-  const revoked = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
-  assert.equal(revoked.response.status, 401);
-  assert.equal(revoked.value.code, 'revoked_identity');
+  const revoked = await verifyFirebaseAccountStatus(identity, token, env);
+  assert.equal(revoked.status, 401);
+  assert.equal(revoked.code, 'revoked_identity');
 
   firebaseAccountOverride = { body: { users: [{ localId: 'another-uid', email: ADMIN_EMAIL, emailVerified: true, disabled: false, validSince: '0' }] } };
-  const mismatch = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
-  assert.equal(mismatch.response.status, 401);
+  assert.equal((await verifyFirebaseAccountStatus(identity, token, env)).status, 401);
 
-  firebaseAccountOverride = null;
-  turnstileOverride = null;
-  db.raw.prepare('UPDATE blog_admins SET revoked_at=? WHERE firebase_uid=?').run(new Date().toISOString(), 'firebase-admin-uid');
-  const noAllowlist = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: token });
-  assert.equal(noAllowlist.response.status, 403);
-});
-
-test('blog admin fails closed when Firebase account status lookup is unavailable', async () => {
-  allowBlogAdmin();
   firebaseAccountOverride = new Error('temporary Firebase outage');
-  const result = await call('/api/admin/blog/mfa/verify', { method: 'POST', body: { code: '000000' }, host: 'sphinxfnd.org', authorization: await firebaseJwt() });
-  assert.equal(result.response.status, 503);
-  assert.equal(result.value.code, 'identity_check_unavailable');
-  assert.doesNotMatch(JSON.stringify(result.value), /temporary Firebase outage/);
+  const unavailable = await verifyFirebaseAccountStatus(identity, token, env);
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.code, 'identity_check_unavailable');
+  assert.doesNotMatch(JSON.stringify(unavailable), /temporary Firebase outage/);
+  firebaseAccountOverride = null;
 });
 
 test('API responses carry the security header policy', async () => {

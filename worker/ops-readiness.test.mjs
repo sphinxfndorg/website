@@ -210,8 +210,6 @@ beforeEach(() => {
     FIREBASE_WEB_API_KEY: 'test-firebase-key',
     OWNER_FIREBASE_UIDS: 'uid-admin',
     TURNSTILE_SECRET_KEY: 'ops-test-turnstile-secret-fixture',
-    BLOG_ADMIN_BOOTSTRAP_EMAIL: ADMIN_EMAIL,
-    BLOG_REQUIRE_MFA: 'false',
     MFA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64url'),
     AUTH_PEPPER: PEPPER_TEST_VALUE,
     AUTH_PEPPER_VERSION: '1',
@@ -812,24 +810,16 @@ test('end-to-end local D1: register, login, recovery hold alert retry, kill swit
   assert.equal(crossSite.status, 403);
 
   // 10) CSRF: blog MFA logout requires Origin + X-Portal-Request
-  const blogUid = 'uid-blog';
-  const blogNow = Math.floor(Date.now() / 1000);
-  await db.prepare("INSERT INTO blog_admins(firebase_uid,email,label,added_by_uid,created_at,revoked_at) VALUES(?,?,?,?,?,NULL)")
-    .bind(blogUid, ADMIN_EMAIL, 'Primary', blogUid, new Date().toISOString()).run();
-  const blogSess = 'blog-sess-token-123';
-  const blogCsrf = 'blog-csrf-token-456';
-  await db.prepare("INSERT INTO admin_mfa_sessions(token_hash,csrf_hash,system,subject,email,role,expires_at,created_at) VALUES(?,?,'blog',?,?,'admin',?,?)")
-    .bind(await sha256(blogSess), await sha256(blogCsrf), blogUid, ADMIN_EMAIL, blogNow + 1800, blogNow).run();
-  const blogToken = await signGoogleToken(blogUid, ADMIN_EMAIL);
+  // 10) Removed blog admin CMS logout endpoint fails closed (403 without Origin/CSRF, 404 on same-origin)
   const blogLogoutNoOrigin = await worker.fetch(new Request('https://investor.sphinxfnd.org/api/admin/blog/mfa/logout', {
     method: 'POST',
-    headers: {
-      authorization: `Bearer ${blogToken}`,
-      Cookie: `admin_mfa_session=${blogSess}; admin_mfa_csrf=${blogCsrf}`,
-      'X-CSRF-Token': blogCsrf,
-    },
   }), env);
   assert.equal(blogLogoutNoOrigin.status, 403);
+  const blogLogoutRemovedSite = await worker.fetch(new Request('https://sphinxfnd.org/api/admin/blog/mfa/logout', {
+    method: 'POST',
+    headers: { Origin: 'https://sphinxfnd.org', 'X-Portal-Request': '1' },
+  }), env);
+  assert.equal(blogLogoutRemovedSite.status, 404);
 
   // 11) Rate limit check on support tickets (max 10 per 15m)
   let lastStatus = 0;

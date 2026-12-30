@@ -377,8 +377,8 @@ export function normalizeSpifAddress(input: string): string | null {
 export function normalizePublicKeyHex(input: string): string | null {
   if (typeof input !== 'string') return null;
   const cleaned = input.trim().replace(/^0x/i, '').replace(/\s+/g, '').toLowerCase();
-  // Supports Ed25519 (64 hex chars / 32 bytes) up to Dilithium / SPHINCS+ (4096 hex chars / 2048 bytes)
-  if (cleaned.length < 64 || cleaned.length > 4096 || cleaned.length % 2 !== 0) return null;
+  // Accepts post-quantum public key lengths (64 bytes minimum up to 2048 bytes / 4096 hex chars for Dilithium / SPHINCS+).
+  if (cleaned.length < 128 || cleaned.length > 4096 || cleaned.length % 2 !== 0) return null;
   if (!/^[0-9a-f]+$/.test(cleaned)) return null;
   return cleaned;
 }
