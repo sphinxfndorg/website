@@ -23,7 +23,7 @@ This document describes the investor and administrator portals as currently impl
 | **Investor & Owner dashboards** | Yes (`ico-portal/` + `/api/portal`, `/api/investor/orders`, `/api/admin/*`) | Yes (`InvestorIcoDashboard.tsx`, `OwnerIcoDashboard.tsx`) | Worker/D1 configured in `wrangler.json` (not live-verified from this container); Express disabled in prod | Worker tests (`portal.test.mjs`), Express tests, TypeScript lint |
 | **Blank seller pool guard** | Yes (`409 SELLER_POOLS_REQUIRED` on `PUT /api/admin/stages` `Active` and `POST /api/investor/quote`) | Yes (`409 SELLER_POOLS_REQUIRED` on `PATCH /owner/batches/:batchId`, quotes/orders, disk reload guard) | Yes (seller pools blank `[]`) | Yes (`portal.test.mjs`, `hardened-auth.test.ts`, `ico-security.test.ts`, `stress-hardening.test.ts`, `audit-requirements.test.ts`) |
 | **SPX claiming** | Disabled (`403` on `/api/claims`) | Disabled by default (`mainnetLaunched: false`, `claimEnabled: false`) | No (disabled) | Yes (Worker `403` check; Express pre-mainnet `403` + simulated flow) |
-| **SPHINCS+ login verification** | **Not in login** (optional `/api/investor/spif/verify` fails closed `503` without external verifier env vars) | **Not in login** (`/investor/bind-key` returns `sphincsProofStatus: 'planned_not_live'`) | No | Worker unconfigured `503` test (`portal.test.mjs`) |
+| **SPHINCS+ login verification** | **Not in login** (optional `/api/investor/spif/verify` fails closed `503`; Go verifier enforces `SPHINXHASH-128s-robust` 32 B key / 4,864 B sig & `investor*` domains) | **Not in login** (`/investor/bind-key` returns `503 WALLET_VERIFIER_UNAVAILABLE`; `normalizePublicKeyHex` requires exact 32 bytes) | No | Worker unconfigured `503` test (`portal.test.mjs`) & `main/test/public-key-hex.test.ts` |
 
 ## Hosting & Audiences
 
@@ -33,7 +33,7 @@ This document describes the investor and administrator portals as currently impl
 
 ## Registration & Login Enforcement (Worker vs. Express)
 
-- **Google sign-in:** Enforced (`google.com` only) on **`investor.sphinxfnd.org`**, `treasury.sphinxfnd.org`, and the retained Worker blog-admin APIs. Firebase `password` tokens are rejected everywhere (`401`).
+- **Google sign-in:** Enforced (`google.com` only) on **`investor.sphinxfnd.org`** and `treasury.sphinxfnd.org` via `worker/firebase-auth.js`. Firebase `password` tokens are rejected everywhere (`401`).
 - **128-bit passphrase + `.txt` download + re-entry:** **Yes on the Worker** (`POST /api/auth/investor/register/start` and `/register/passphrase/verify` via `@scure/bip39` 128 CSPRNG bits; shown once, server-checked re-entry, `.txt` download acknowledgment flag).
 - **Google Authenticator (TOTP) & 10 recovery codes:** **Yes for both investors and admins.** No investor session is issued until all steps pass (`sessions.auth_level = 'google_passphrase_mfa'` + enrolled `investor_auth_credentials`). Recovery codes replace **TOTP only**. Migration `0007` deletes legacy sessions and revokes old unpeppered admin recovery codes without locking out the owner (TOTP stays active + owner can regenerate fresh codes in **Admin Settings**).
 - **CSPRNG & entropy per recovery code:** Worker codes (`XXXX-XXXX-XXXX-XXXX`, fixed 16 chars, 32-char unbiased alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, no case-folding/stripping) have **`80.00 bits` exact** entropy. Express codes (`XXXX-XXXX-XXXX`) have **`60.00 bits` exact**.
@@ -45,7 +45,7 @@ This document describes the investor and administrator portals as currently impl
   - **Worker + D1 (`worker/`):** Google Sign-In only (`google.com`) + D1 invitation allowlist (investors) or `OWNER_FIREBASE_UIDS` (Owner) + 128-bit passphrase + Google Authenticator TOTP (single-use 80-bit recovery code replaces TOTP only) + Turnstile + progressive D1 lockout + 48-hour investor hold / 24-hour Owner hold + two Owner passkeys & mandatory action-bound WebAuthn step-up assertions.
   - **Express (`main/server/auth/`):** Disabled in production. Uses Firebase Sign-In (`google.com` required for owner) + Argon2id passphrase with re-entry + TOTP + 10 recovery codes + WebAuthn passkey.
 - **SPIF wallet binding:**
-  - Express `/investor/bind-key` checks format/uniqueness + fresh TOTP only and returns `sphincsProofStatus: 'planned_not_live'`.
+  - Express `/investor/bind-key` fails closed with `503 WALLET_VERIFIER_UNAVAILABLE`; `normalizePublicKeyHex` requires exact 32 bytes (`SPHINXHASH-128s-robust`).
   - Worker `/api/investor/spif/verify` calls an external Go verifier and fails closed (`503`) unless `SPIF_VERIFIER_URL` and `SPIF_VERIFIER_TOKEN` are set.
 
 ## Sale Batches, Seller Pools & Unresolved Supply Mismatches
@@ -95,7 +95,8 @@ No treasury addresses or xpubs exist yet. When ready, watch-only extended public
 ## Verification Commands
 
 ```sh
-node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs   # 68/68 PASS (+1 staging stress test verified)
+node --test worker/*.test.mjs shared/*.test.mjs scripts/*.test.mjs   # 64/64 PASS
+npx --prefix main tsx --test main/test/public-key-hex.test.ts       # 1/1 PASS
 npm run lint && npm run build                                        # PASS
 npm --prefix main run test:firestore-rules                           # PASS (owner-verified locally)
 ```

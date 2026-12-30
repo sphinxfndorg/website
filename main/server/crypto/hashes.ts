@@ -44,51 +44,12 @@ export async function argon2idHash(secret: string): Promise<string> {
 }
 
 /**
- * Verifies a secret against a stored Argon2id hash (or legacy scrypt hash for migration).
+ * Verifies a secret against a stored Argon2id hash. Legacy non-Argon2id hashes fail closed.
  */
 export async function argon2idVerifySecret(secret: string, stored: string): Promise<boolean> {
-  if (typeof stored !== 'string' || !stored) return false;
-  if (stored.startsWith('$argon2id$')) {
-    try {
-      return await argon2Verify({ password: secret, hash: stored });
-    } catch {
-      return false;
-    }
-  }
-  if (stored.startsWith('scrypt:')) {
-    return scryptVerify(secret, stored);
-  }
-  return false;
-}
-
-export function scryptHash(secret: string): string {
-  const salt = crypto.randomBytes(16);
-  const derived = crypto.scryptSync(secret, salt, 64, { N: 16384, r: 8, p: 1 });
-  return `scrypt:16384:8:1:${salt.toString('hex')}:${derived.toString('hex')}`;
-}
-
-export function scryptVerify(secret: string, stored: string): boolean {
-  const parts = stored.split(':');
-  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
-  const N = Number(parts[1]);
-  const r = Number(parts[2]);
-  const p = Number(parts[3]);
-  const saltHex = parts[4];
-  const expectedHex = parts[5];
-  if (
-    !Number.isInteger(N) || N < 1024 || N > 65536 || (N & (N - 1)) !== 0 ||
-    !Number.isInteger(r) || r < 1 || r > 16 ||
-    !Number.isInteger(p) || p < 1 || p > 4 ||
-    !/^[0-9a-f]{32,64}$/i.test(saltHex) ||
-    !/^[0-9a-f]{128}$/i.test(expectedHex)
-  ) {
-    return false;
-  }
+  if (typeof stored !== 'string' || !stored || !stored.startsWith('$argon2id$')) return false;
   try {
-    const salt = Buffer.from(saltHex, 'hex');
-    const expected = Buffer.from(expectedHex, 'hex');
-    const derived = crypto.scryptSync(secret, salt, expected.length, { N, r, p });
-    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    return await argon2Verify({ password: secret, hash: stored });
   } catch {
     return false;
   }

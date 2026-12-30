@@ -374,12 +374,14 @@ export function normalizeSpifAddress(input: string): string | null {
   return `SPIF ${grouped}`;
 }
 
+export const SPHINXHASH_128S_ROBUST_PUBKEY_BYTES = 32;
+const SPHINXHASH_128S_ROBUST_PUBKEY_HEX_LEN = SPHINXHASH_128S_ROBUST_PUBKEY_BYTES * 2;
+
 export function normalizePublicKeyHex(input: string): string | null {
   if (typeof input !== 'string') return null;
   const cleaned = input.trim().replace(/^0x/i, '').replace(/\s+/g, '').toLowerCase();
-  // Supports Ed25519 (64 hex chars / 32 bytes) up to Dilithium / SPHINCS+ (4096 hex chars / 2048 bytes)
-  if (cleaned.length < 64 || cleaned.length > 4096 || cleaned.length % 2 !== 0) return null;
-  if (!/^[0-9a-f]+$/.test(cleaned)) return null;
+  if (cleaned.length !== SPHINXHASH_128S_ROBUST_PUBKEY_HEX_LEN) return null;
+  if (!/^[0-9a-f]{64}$/.test(cleaned)) return null;
   return cleaned;
 }
 

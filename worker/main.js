@@ -1,6 +1,7 @@
 const SESSION_COOKIE = "spx_session";
 import { handlePortalData } from './portal-data.js';
-import { handleBlogRequest, verifyFirebaseIdentity, verifyFirebaseAccountStatus } from './blog-data.js';
+import { handleBlogRequest } from './blog-data.js';
+import { verifyFirebaseIdentity, verifyFirebaseAccountStatus } from './firebase-auth.js';
 import { portalEnvironment } from './environment.js';
 import { clearMfaCookies, countActiveAdminRecoveryCodes, currentAdminSession, handleMfa, issueMfaChallenge, regenerateAdminRecoveryCodes, sha256 } from './admin-mfa.js';
 import { handleInvestorAuthRoutes, INVESTOR_AUTH_FLOW_COOKIE, INVESTOR_AUTH_LEVEL, startInvestorLoginFlow } from './investor-auth.js';
@@ -88,9 +89,7 @@ function isAdminPage(pathname) {
 
 function isAdminApi(pathname) {
   const normalized = normalizedPathname(pathname);
-  return ((normalized === '/api/admin' || normalized.startsWith('/api/admin/'))
-      && normalized !== '/api/admin/blog' && !normalized.startsWith('/api/admin/blog/'))
-    ;
+  return normalized === '/api/admin' || normalized.startsWith('/api/admin/');
 }
 
 function base64(bytes) {
