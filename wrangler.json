@@ -78,64 +78,6 @@
     "fetch_redirect_error"
   ],
   "keep_vars": true,
-  "env": {
-    "staging": {
-      "name": "website-staging",
-      "workers_dev": false,
-      "vars": {
-        "PAYMENTS_ENABLED": "false",
-        "APP_ENV": "staging",
-        "PORTAL_AUTH_ENABLED": "true",
-        "SPIF_SITE_DOMAIN": "investor-staging.sphinxfnd.org",
-        "PORTAL_ADMIN_DOMAIN": "treasury-staging.sphinxfnd.org",
-        "PORTAL_ORIGIN": "https://investor-staging.sphinxfnd.org",
-        "SPIF_VERIFIER_URL": "https://spif-verifier-staging.sphinxfnd.org/",
-        "SPHINX_CHAIN_ID": "7331",
-        "FIREBASE_PROJECT_ID": "sphinx-fnd-staging",
-        "FIREBASE_WEB_API_KEY": "AIzaSyAvW_YCot2B07OkeG843ZZ2tUf2QZOd9vM",
-        "FIREBASE_AUTH_DOMAIN": "sphinx-fnd-staging.firebaseapp.com",
-        "FIREBASE_APP_ID": "1:812059576371:web:13a33339226834f42cbb46",
-        "FIREBASE_STORAGE_BUCKET": "sphinx-fnd-staging.firebasestorage.app",
-        "FIREBASE_MESSAGING_SENDER_ID": "812059576371",
-        "AUTH_PEPPER_VERSION": "1",
-        "WEBAUTHN_RP_ID": "treasury-staging.sphinxfnd.org",
-        "TURNSTILE_SITE_KEY": "0x4AAAAAAHE7smpoyvUkBLob"
-      },
-      "routes": [
-        {
-          "pattern": "investor-staging.sphinxfnd.org",
-          "custom_domain": true
-        },
-        {
-          "pattern": "treasury-staging.sphinxfnd.org",
-          "custom_domain": true
-        },
-        {
-          "pattern": "spx-staging.sphinxfnd.org",
-          "custom_domain": true
-        },
-        {
-          "pattern": "adm-staging.sphinxfnd.org",
-          "custom_domain": true
-        }
-      ],
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "sphinx-ico-portal-staging",
-          "database_id": "7f8f3f0d-72c7-4152-b71b-219fbe4576d0",
-          "migrations_dir": "migrations"
-        }
-      ],
-      "assets": {
-        "directory": "dist",
-        "binding": "ASSETS",
-        "run_worker_first": true,
-        "not_found_handling": "single-page-application"
-      },
-      "preview_urls": false
-    }
-  },
   "workers_dev": false,
   "preview_urls": false
 }

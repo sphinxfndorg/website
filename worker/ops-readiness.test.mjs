@@ -471,16 +471,12 @@ test('staging fails closed for portal auth and protected APIs while public reads
   assert.equal(publicBlog.status, 200);
 });
 
-test('staging Firebase client and Worker configs are separate from production', async () => {
+test('production-only wrangler config omits staging and public firebase-config respects CSP', async () => {
   const workerConfig = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'));
   const productionProjectId = workerConfig.vars.FIREBASE_PROJECT_ID;
-  const stagingProjectId = workerConfig.env.staging.vars.FIREBASE_PROJECT_ID;
 
   assert.ok(productionProjectId);
-  assert.ok(stagingProjectId);
-  assert.notEqual(stagingProjectId, productionProjectId);
-  assert.equal(workerConfig.env.staging.vars.PORTAL_AUTH_ENABLED, 'true');
-  assert.equal(workerConfig.env.staging.vars.FIREBASE_AUTH_DOMAIN, `${stagingProjectId}.firebaseapp.com`);
+  assert.equal(workerConfig.env?.staging, undefined);
   const productionPublicConfig = await worker.fetch(req('/api/firebase-config', {
     host: 'https://investor.sphinxfnd.org',
   }), env);
@@ -489,19 +485,18 @@ test('staging Firebase client and Worker configs are separate from production', 
   assert.equal(prodConfigJson.projectId, productionProjectId);
   assert.equal(prodConfigJson.portalAuthEnabled, true);
 
-  assert.ok(workerConfig.env.staging.vars.FIREBASE_WEB_API_KEY);
-  assert.notEqual(workerConfig.env.staging.vars.FIREBASE_WEB_API_KEY, workerConfig.vars.FIREBASE_WEB_API_KEY);
+  const stagingProjectId = 'sphinx-fnd-staging-fixture';
   const stagingEnv = {
     ...env,
     APP_ENV: 'staging',
     PORTAL_AUTH_ENABLED: 'false',
     FIREBASE_PROJECT_ID: stagingProjectId,
     FIREBASE_WEB_API_KEY: 'test-staging-firebase-key',
-    FIREBASE_AUTH_DOMAIN: workerConfig.env.staging.vars.FIREBASE_AUTH_DOMAIN,
-    FIREBASE_APP_ID: workerConfig.env.staging.vars.FIREBASE_APP_ID,
-    FIREBASE_STORAGE_BUCKET: workerConfig.env.staging.vars.FIREBASE_STORAGE_BUCKET,
-    FIREBASE_MESSAGING_SENDER_ID: workerConfig.env.staging.vars.FIREBASE_MESSAGING_SENDER_ID,
-    TURNSTILE_SITE_KEY: workerConfig.env.staging.vars.TURNSTILE_SITE_KEY,
+    FIREBASE_AUTH_DOMAIN: `${stagingProjectId}.firebaseapp.com`,
+    FIREBASE_APP_ID: '1:000000000000:web:fixture',
+    FIREBASE_STORAGE_BUCKET: `${stagingProjectId}.firebasestorage.app`,
+    FIREBASE_MESSAGING_SENDER_ID: '000000000000',
+    TURNSTILE_SITE_KEY: '0x4AAAAAAHE7smpoyvUkBLob',
   };
   const publicConfig = await worker.fetch(req('/api/firebase-config', {
     host: 'https://investor-staging.sphinxfnd.org',
@@ -511,9 +506,6 @@ test('staging Firebase client and Worker configs are separate from production', 
   assert.equal(publicConfigJson.projectId, stagingProjectId);
   assert.equal(publicConfigJson.turnstileSiteKey, '0x4AAAAAAHE7smpoyvUkBLob');
   assert.equal(publicConfigJson.portalAuthEnabled, false);
-  assert.equal(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, 'treasury-staging.sphinxfnd.org');
-  assert.notEqual(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, workerConfig.vars.WEBAUTHN_RP_ID);
-  assert.notEqual(workerConfig.env.staging.vars.WEBAUTHN_RP_ID, 'sphinxfnd.org');
   const csp = publicConfig.headers.get('Content-Security-Policy') || '';
   const directives = new Map(
     csp.split(';').map((part) => part.trim()).filter(Boolean).map((part) => {
@@ -522,7 +514,7 @@ test('staging Firebase client and Worker configs are separate from production', 
     }),
   );
   assert.ok(directives.get('frame-src')?.has('https://challenges.cloudflare.com'));
-  assert.ok(directives.get('frame-src')?.has('https://sphinx-fnd-staging.firebaseapp.com'));
+  assert.ok(directives.get('frame-src')?.has(`https://${stagingProjectId}.firebaseapp.com`));
 });
 
 test('migrations 0007-0008 safely upgrade a populated legacy 0001-0006 schema', async () => {
