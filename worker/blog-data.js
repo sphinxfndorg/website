@@ -1,4 +1,4 @@
-import { sanitizeBlogHtml } from '../shared/blog-html-sanitizer.js';
+import { sanitizeBlogContent } from '../shared/blog-html-sanitizer.js';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -19,7 +19,7 @@ function mapPost(row) {
     author: row.author,
     authorUid: row.author_uid,
     summary: row.summary,
-    content: sanitizeBlogHtml(row.content),
+    content: sanitizeBlogContent(row.content),
     status: row.status,
     createdAtMs: Date.parse(row.created_at) || 0,
     updatedAtMs: Date.parse(row.updated_at) || 0,

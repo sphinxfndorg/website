@@ -162,7 +162,10 @@ async function walk(directory) {
 for (const file of await walk(dist)) {
   const pathname = `/${path.relative(dist, file).split(path.sep).join('/')}`;
   if (knownStatic.has(pathname) || pathname === '/index.html') continue;
-  const url = new URL(pathname, origin);
+  const publicPathname = pathname.endsWith('/index.html')
+    ? pathname.slice(0, -'index.html'.length)
+    : pathname;
+  const url = new URL(publicPathname, origin);
   try {
     await compare(url, file);
     checkedBuildFiles += 1;

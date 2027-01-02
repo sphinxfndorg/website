@@ -79,3 +79,9 @@ export function blogHtmlHasMarkup(value) {
   const parsed = parseFragment(typeof value === 'string' ? value : '', { scriptingEnabled: false });
   return parsed.childNodes.some((node) => Boolean(node.tagName));
 }
+
+/** Sanitize HTML blog posts while preserving plain Markdown text without entity-escaping. */
+export function sanitizeBlogContent(input) {
+  const source = typeof input === 'string' ? input.replaceAll('\0', '').slice(0, 40_000).trim() : '';
+  return blogHtmlHasMarkup(source) ? sanitizeBlogHtml(source) : source;
+}

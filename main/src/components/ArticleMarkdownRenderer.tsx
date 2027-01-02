@@ -9,11 +9,11 @@ interface ArticleMarkdownRendererProps {
 
 export function ArticleMarkdownRenderer({ content }: ArticleMarkdownRendererProps) {
   const { language } = useLanguage();
-  const safeHtml = sanitizeBlogHtml(content);
-  if (blogHtmlHasMarkup(safeHtml)) {
-    return <div className="blog-safe-content" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
+  const safeContent = blogHtmlHasMarkup(content) ? sanitizeBlogHtml(content) : content;
+  if (blogHtmlHasMarkup(safeContent)) {
+    return <div className="blog-safe-content" dangerouslySetInnerHTML={{ __html: safeContent }} />;
   }
-  const blocks = parseArticleMarkdown(safeHtml);
+  const blocks = parseArticleMarkdown(safeContent);
 
   if (blocks.length === 0) {
     return (

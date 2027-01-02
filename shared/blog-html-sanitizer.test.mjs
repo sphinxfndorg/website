@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeBlogHtml } from './blog-html-sanitizer.js';
+import { blogHtmlHasMarkup, sanitizeBlogContent, sanitizeBlogHtml } from './blog-html-sanitizer.js';
 
 test('removes active content, event handlers, style, and unsafe URLs', () => {
   const output = sanitizeBlogHtml('<p onclick="alert(1)" style="color:red">Safe<script>alert(1)</script><img src="x" onerror="alert(2)"></p><iframe src="https://evil.test">frame</iframe><a href="javascript:alert(3)">bad</a><a href="data:text/html,x">data</a>');
@@ -17,4 +17,18 @@ test('parses malformed markup before sanitizing instead of relying on tag regexe
   const output = sanitizeBlogHtml('<p>safe <strong>bold</p><script><p>attack</p>');
   assert.equal(output, '<p>safe <strong>bold</strong></p>');
   assert.doesNotMatch(output, /attack|script/i);
+});
+
+test('preserves plain Markdown characters like > and & while still sanitizing HTML markup', () => {
+  const markdown = '## Flow\n\nA -> B & C\n\n`a < b`';
+  assert.equal(blogHtmlHasMarkup(markdown), false);
+  assert.equal(sanitizeBlogContent(markdown), markdown);
+
+  const htmlWithScript = '<p>Safe & sound -></p><script>alert(1)</script>';
+  assert.equal(blogHtmlHasMarkup(htmlWithScript), true);
+  assert.equal(sanitizeBlogContent(htmlWithScript), '<p>Safe &amp; sound -&gt;</p>');
+
+  const scriptOnly = '<script>alert(1)</script>';
+  assert.equal(blogHtmlHasMarkup(scriptOnly), true);
+  assert.equal(sanitizeBlogContent(scriptOnly), '');
 });
